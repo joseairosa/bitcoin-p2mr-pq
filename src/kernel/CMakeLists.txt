@@ -54,6 +54,7 @@ add_library(bitcoinkernel
   ../script/solver.cpp
   ../signet.cpp
   ../streams.cpp
+  ../swiftsync.cpp
   ../sync.cpp
   ../txdb.cpp
   ../txgraph.cpp

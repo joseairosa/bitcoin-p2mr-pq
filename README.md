@@ -483,7 +483,7 @@ caused the drop is not proven: the difference is close to the variation between 
 | `shrincs_tests` | The C++ SHRINCS code matches the reference test vectors. Every single-bit change to a signature fails. Sizes and the signing context are bound. |
 | `shrincs_signer_tests` | The stateful signer never signs with one state counter value twice: not after a crash between saving the state and signing, not when a save fails, not with two signers on one state file in one process or two, not from four threads at once, and not from a corrupt or foreign state file. Only `Generate()` makes a state file, at counter 0. A restored key signs only statelessly (section 11.3). |
 | `contrib/p2mr-pq/shrincs-diff` | The C++ SHRINCS code and the reference Python code give the same keys, the same signatures and the same accept or reject, for fresh, mutated and random signatures |
-| `p2mr_pq_tests` | P2MR spend rules, 0xc2 rules, hybrid and threshold leaves, validation weights, large-element limits, policy, the signature cache, and the `p2mr` and `pqsig` heights refused off regtest. BIP 360's own construction test vectors: the root, leaf hashes, control blocks, output script and address of each of their 13 script trees. |
+| `p2mr_pq_tests` | P2MR spend rules, 0xc2 rules, hybrid and threshold leaves, validation weights, large-element limits, policy, the signature cache, and the `p2mr` and `pqsig` heights refused off regtest. BIP 360's own construction test vectors: the root, leaf hashes, control blocks, output script and address of each of their 13 script trees. BIP 360's own spend test vectors: 3 signed transactions spend 12 P2MR inputs. Each transaction's hashes, each input's tree, leaf hash and control block, and the signature hash of each of the 9 signed inputs match the vectors, and consensus accepts every input. Consensus refuses each of the 10 invalid spends, for the reason that BIP 360 names. |
 | `p2mr_pq_tests_activation` | Block script flags follow the activation heights |
 | `shrincs_verify`, `shrincs_mutate` (fuzz) | No input crashes the verifier, and no changed valid signature verifies |
 | `tapscript_pq_eval`, `p2mr_script_path` (fuzz) | No large element is ever copied. Without signature checks and large elements, 0xc2 runs exactly like 0xc0. Rule flags only restrict. |
@@ -721,7 +721,9 @@ load from 1.9 to 26.7.
   load from 17 to 27.
 - These runs had the first two changes, the second in an earlier form that looked at the block's parent
   and at block 1. The later ones add a count of each block's outputs, checks that run only for block
-  templates and at start-up, and the record of the hints height. They were not timed.
+  templates and at start-up, and the record of the hints height. They were not timed. Nor were the two
+  changes below that refuse a snapshot and erase a stale record. They run only in `loadtxoutset` and at the
+  genesis block.
 - **A stop during SwiftSync.** A review found by reading the code that a node stopped below the hints
   height could not finish its sync. Its coins on disk hold only the outputs that are still unspent at the
   hints height, and after a restart SwiftSync is off. A probe on the earlier code showed it: a node stopped
@@ -729,7 +731,30 @@ load from 1.9 to 26.7.
   `bad-txns-inputs-missingorspent` and stayed at block 220. Now such a node refuses to start: "SwiftSync
   stopped at height 220, before its hints height 300, so the coins database is incomplete. Please restart
   with -reindex". A restart with `-reindex` runs SwiftSync again from genesis. `feature_swiftsync.py`
-  tests the refusal, with and without `-utxohints`, and the reindex after it.
+  tests the refusal, with and without `-utxohints`, and the reindex after it. `-reindex` reads the block
+  files from `blk00000.dat` up to the first missing one. So once automatic pruning (`-prune=550` or more,
+  as in the benchmark) has deleted the first block file, `-reindex` downloads the whole chain again. Bitcoin
+  Core's own messages say the same for pruned nodes. The start-up error also names `-reindex-chainstate`,
+  but prune mode refuses that option.
+- **A snapshot during SwiftSync.** A review found by reading the code that `loadtxoutset` during a
+  SwiftSync run made the node call a good snapshot invalid and stop. The snapshot becomes the node's main
+  chainstate, and SwiftSync's chainstate checks it in the background. Below the hints height, SwiftSync
+  stores only the outputs that are still unspent at the hints height. So when one of the snapshot's outputs
+  is spent before the hints height, the two coin sets differ. A probe on the earlier code showed it: a node
+  at block 220, with a hints file for block 350, loaded regtest's snapshot of block 299. When its SwiftSync
+  chainstate reached block 299, it logged "failed to validate the -assumeutxo snapshot state", and the node
+  stopped. Now the node refuses `loadtxoutset` until it reaches the hints height: "Cannot load a snapshot
+  while SwiftSync is running". `feature_swiftsync_assumeutxo.py` tests the refusal. It then completes
+  SwiftSync and checks that the node holds the same coins as a full node.
+- **Do not call `loadtxoutset` during a SwiftSync run anyway.** The refusal starts when the node connects
+  the genesis block with its hints file. A node can load a snapshot before that only if it already has the
+  headers up to the snapshot's block, for example from `-loadblock` with a file that lacks the genesis
+  block. That node would stop as above, and then refuse to start until `-reindex`. A review found this by
+  reading the code. It was not run.
+- **A crash before the first coins are written.** The node records the hints height before SwiftSync
+  writes its first coin. A node that crashed in between kept that record. If it then started without
+  `-utxohints`, it synced normally, but a later restart below the old hints height was refused. Now a sync
+  without SwiftSync that starts at the genesis block erases the record. `feature_swiftsync.py` tests it.
 
 **SwiftSync's trust model.** The hints file is untrusted input. A wrong file makes the node stop with an
 error, at the first block that its hints do not fit or at the hints height. It cannot give the node a wrong coin set, except by a chance of about 1 in 2^64:
@@ -897,6 +922,7 @@ sixth point.
 | Soft fork | The spends of 16 checks, some looping over several spends, each under all 256 combinations of eight flags: `TAPROOT`, `P2MR`, `TAPSCRIPT_PQ` and five discourage flags | `p2mr_pq_tests` | Adding a flag never accepts a spend that was rejected. |
 | Regtest only | `-testactivationheight=p2mr@…` and `pqsig@…` on every network | `p2mr_pq_tests` | Testnet3, testnet4 and signet refuse both names, and mainnet refuses `-testactivationheight` altogether, so the new rules can only run on regtest. |
 | Reference match | Test vectors from the reference code at `ab78e53e`, the same commit as the spec read for this review | `shrincs_tests` | They match. |
+| BIP 360 match | BIP 360's own construction and spend test vectors, from bitcoin/bips at `78255e0e` | `p2mr_pq_tests` | They match. Each invalid spend fails for the reason that BIP 360 names. For an empty witness, this code gives the same error as for a witness of one element. Error codes are not consensus. |
 | Fuzzing | Four targets, about 0.9 million runs each in every merge run | `src/test/fuzz/` | No crash |
 
 ### 11.10 Not checked yet
@@ -958,7 +984,7 @@ sixth point.
 | `test/functional/test_framework/shrincs.py` | The reference SHRINCS code, unchanged below its header, from commit `ab78e53e` |
 | `src/bench/shrincs.cpp`, `src/bench/p2mr_pq_worst_block.cpp` | Benchmarks, and the slowest blocks of signature checks |
 | `contrib/p2mr-pq/gen_shrincs_vectors.py` | Makes `src/test/data/shrincs_vectors.json` from the reference code |
-| `src/test/data/bip360_p2mr_construction.json`, `src/test/data/bip360_p2mr_pqc_construction.json` | BIP 360's construction test vectors, byte for byte from `bip-0360/ref-impl/common/tests/data` in bitcoin/bips at commit `7f62087e` (BSD-3-Clause, as BIP 360) |
+| `src/test/data/bip360_p2mr_construction.json`, `src/test/data/bip360_p2mr_pqc_construction.json`, `src/test/data/bip360_p2mr_spending.json` | BIP 360's construction and spend test vectors, byte for byte from `bip-0360/ref-impl/common/tests/data` in bitcoin/bips at commit `78255e0e` (BSD-3-Clause, as BIP 360). The two construction files are the same there as at `7f62087e`, where this project first took them |
 | `contrib/p2mr-pq/shrincs-diff/` | The differential test of the C++ SHRINCS code against the reference code |
 
 Every change sits on Bitcoin Core v32.1, commit `f0de87f040621468b956f01f526a43a010310501`, and

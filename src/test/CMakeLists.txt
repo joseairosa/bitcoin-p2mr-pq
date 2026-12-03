@@ -151,6 +151,7 @@ target_json_data_sources(test_bitcoin
   data/bip341_wallet_vectors.json
   data/bip360_p2mr_construction.json
   data/bip360_p2mr_pqc_construction.json
+  data/bip360_p2mr_spending.json
   data/blockfilters.json
   data/key_io_invalid.json
   data/key_io_valid.json

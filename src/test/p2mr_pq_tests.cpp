@@ -14,6 +14,7 @@
 #include <consensus/amount.h>
 #include <consensus/params.h>
 #include <consensus/validation.h>
+#include <core_io.h>
 #include <crypto/shrincs.h>
 #include <deploymentinfo.h>
 #include <deploymentstatus.h>
@@ -30,6 +31,7 @@
 #include <script/sigcache.h>
 #include <test/data/bip360_p2mr_construction.json.h>
 #include <test/data/bip360_p2mr_pqc_construction.json.h>
+#include <test/data/bip360_p2mr_spending.json.h>
 #include <test/util/common.h>
 #include <test/util/setup_common.h>
 #include <test/util/transaction_utils.h>
@@ -49,6 +51,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -977,13 +980,14 @@ BOOST_AUTO_TEST_CASE(activation_heights_regtest_only)
 }
 
 namespace {
-//! A script tree from BIP 360's test vectors: its root, and each leaf's hash, version and path (the
-//! sibling hashes from the leaf up to the root), from left to right.
+//! A script tree from BIP 360's test vectors: its root, and each leaf's hash, version, path (the sibling
+//! hashes from the leaf up to the root) and id, from left to right.
 struct VectorTree {
     struct Leaf {
         uint256 hash;
         uint8_t version;
         std::vector<uint256> path;
+        int id;
     };
     uint256 hash;
     std::vector<Leaf> leaves;
@@ -997,7 +1001,7 @@ VectorTree BuildVectorTree(const UniValue& node)
         const int version{node["leafVersion"].getInt<int>()};
         BOOST_REQUIRE(version >= 0 && version <= 0xff && (version & ~TAPROOT_LEAF_MASK) == 0);
         tree.hash = ComputeTapleafHash(static_cast<uint8_t>(version), ParseHex(node["script"].get_str()));
-        tree.leaves.push_back({tree.hash, static_cast<uint8_t>(version), {}});
+        tree.leaves.push_back({tree.hash, static_cast<uint8_t>(version), {}, node["id"].getInt<int>()});
         return tree;
     }
     BOOST_REQUIRE(node.isArray() && node.size() == 2);
@@ -1053,6 +1057,41 @@ int CheckBip360Vectors(std::string_view json)
     }
     return checked;
 }
+
+//! The leaf with this id in a tree from BIP 360's test vectors.
+const VectorTree::Leaf& VectorLeaf(const VectorTree& tree, int id)
+{
+    const auto has_id{[id](const VectorTree::Leaf& leaf) { return leaf.id == id; }};
+    BOOST_REQUIRE_EQUAL(std::ranges::count_if(tree.leaves, has_id), 1);
+    return *std::ranges::find_if(tree.leaves, has_id);
+}
+
+//! A spent output from BIP 360's spend vectors.
+CTxOut VectorTxOut(const UniValue& utxo)
+{
+    const valtype script{ParseHex(utxo["scriptPubKey"].get_str())};
+    return CTxOut{utxo["amountSats"].getInt<int64_t>(), CScript(script.begin(), script.end())};
+}
+
+//! BIP 360's spend vectors name each failure in words. This code gives both of BIP 360's checks of the
+//! witness's size, "empty witness" and "fewer than two witness elements", the one error
+//! SCRIPT_ERR_P2MR_STACK_SIZE. Error codes are not consensus: only the failure is.
+ScriptError Bip360SpendError(const std::string& name)
+{
+    static const std::map<std::string, ScriptError> errors{
+        {"empty witness", SCRIPT_ERR_P2MR_STACK_SIZE},
+        {"fewer than two witness elements", SCRIPT_ERR_P2MR_STACK_SIZE},
+        {"annex with fewer than two remaining witness elements", SCRIPT_ERR_P2MR_STACK_SIZE},
+        {"invalid control block size", SCRIPT_ERR_P2MR_WRONG_CONTROL_SIZE},
+        {"invalid control byte", SCRIPT_ERR_P2MR_CONTROL_LOW_BIT},
+        {"witness program mismatch", SCRIPT_ERR_WITNESS_PROGRAM_MISMATCH},
+        {"invalid signature", SCRIPT_ERR_SCHNORR_SIG},
+        {"invalid hash type", SCRIPT_ERR_SCHNORR_SIG_HASHTYPE},
+    };
+    const auto it{errors.find(name)};
+    BOOST_REQUIRE_MESSAGE(it != errors.end(), "no error code for BIP 360's error name: " << name);
+    return it->second;
+}
 } // namespace
 
 BOOST_AUTO_TEST_CASE(bip360_construction_vectors)
@@ -1062,6 +1101,115 @@ BOOST_AUTO_TEST_CASE(bip360_construction_vectors)
     BOOST_REQUIRE(Params().GetChainType() == ChainType::MAIN); // their addresses start with bc1z
     BOOST_CHECK_EQUAL(CheckBip360Vectors(json_tests::bip360_p2mr_construction), 7);
     BOOST_CHECK_EQUAL(CheckBip360Vectors(json_tests::bip360_p2mr_pqc_construction), 6);
+}
+
+BOOST_AUTO_TEST_CASE(bip360_spend_vectors)
+{
+    // BIP 360's spend-path test vectors, byte for byte: bitcoin/bips, bip-0360/ref-impl/common/tests/data/
+    // p2mr_spending.json at 78255e0eb44953ad8d2541b87e0e492a10b63e09 (bitcoin/bips pull request 2232).
+    UniValue file;
+    BOOST_REQUIRE(file.read(json_tests::bip360_p2mr_spending));
+    BOOST_REQUIRE_EQUAL(file["version"].getInt<int>(), 1);
+
+    // Signed transactions: every input must pass consensus, and each step must give the vector's values.
+    int valid_inputs{0};
+    for (const UniValue& vec : file["scriptPathSpending"].getValues()) {
+        CMutableTransaction mtx;
+        BOOST_REQUIRE(DecodeHexTx(mtx, vec["auxiliary"]["fullySignedTx"].get_str()));
+        const CTransaction tx{mtx};
+        CMutableTransaction unsigned_mtx;
+        BOOST_REQUIRE(DecodeHexTx(unsigned_mtx, vec["given"]["rawUnsignedTx"].get_str()));
+        BOOST_CHECK(CTransaction{unsigned_mtx}.GetHash() == tx.GetHash()); // only the witnesses differ
+        std::vector<CTxOut> spent;
+        for (const UniValue& utxo : vec["given"]["utxosSpent"].getValues()) spent.push_back(VectorTxOut(utxo));
+        BOOST_REQUIRE_EQUAL(spent.size(), tx.vin.size());
+        PrecomputedTransactionData txdata;
+        txdata.Init(tx, std::vector<CTxOut>{spent}, /*force=*/true);
+        BOOST_CHECK(txdata.m_bip341_taproot_ready);
+        const UniValue& tx_hashes{vec["intermediary"]};
+        BOOST_CHECK_EQUAL(HexStr(txdata.m_spent_amounts_single_hash), tx_hashes["hashAmounts"].get_str());
+        BOOST_CHECK_EQUAL(HexStr(txdata.m_outputs_single_hash), tx_hashes["hashOutputs"].get_str());
+        BOOST_CHECK_EQUAL(HexStr(txdata.m_prevouts_single_hash), tx_hashes["hashPrevouts"].get_str());
+        BOOST_CHECK_EQUAL(HexStr(txdata.m_spent_scripts_single_hash), tx_hashes["hashScriptPubkeys"].get_str());
+        BOOST_CHECK_EQUAL(HexStr(txdata.m_sequences_single_hash), tx_hashes["hashSequences"].get_str());
+
+        const UniValue& inputs{vec["inputSpending"]};
+        BOOST_REQUIRE_EQUAL(inputs.size(), tx.vin.size());
+        std::set<unsigned int> seen;
+        for (const UniValue& input : inputs.getValues()) {
+            const UniValue& given{input["given"]};
+            const unsigned int n{given["txinIndex"].getInt<unsigned int>()};
+            BOOST_REQUIRE(n < tx.vin.size() && seen.insert(n).second);
+            BOOST_TEST_CONTEXT("input " << n << ": " << input["comment"].get_str())
+            {
+                const std::vector<valtype>& stack{tx.vin[n].scriptWitness.stack};
+                const UniValue& witness{input["expected"]["witness"]};
+                BOOST_REQUIRE_EQUAL(stack.size(), witness.size());
+                for (size_t i{0}; i < stack.size(); ++i) BOOST_CHECK_EQUAL(HexStr(stack[i]), witness[i].get_str());
+
+                // The tree, the spent leaf and its control block, built from the vector's description.
+                const VectorTree tree{BuildVectorTree(given["scriptTree"])};
+                const VectorTree::Leaf& leaf{VectorLeaf(tree, given["leafId"].getInt<int>())};
+                const UniValue& steps{input["intermediary"]};
+                BOOST_CHECK_EQUAL(HexStr(tree.hash), steps["merkleRoot"].get_str());
+                BOOST_CHECK_EQUAL(HexStr(leaf.hash), steps["leafHash"].get_str());
+                valtype control{static_cast<unsigned char>(leaf.version | 1)};
+                for (const uint256& node : leaf.path) control.insert(control.end(), node.begin(), node.end());
+                BOOST_CHECK_EQUAL(HexStr(control), steps["controlBlock"].get_str());
+                const WitnessUnknown dest{2, valtype(tree.hash.begin(), tree.hash.end())};
+                BOOST_CHECK(GetScriptForDestination(dest) == spent[n].scriptPubKey);
+                const bool has_annex{!given["annex"].isNull()};
+                BOOST_REQUIRE(stack.size() >= (has_annex ? 3U : 2U));
+                BOOST_CHECK(stack[stack.size() - (has_annex ? 2 : 1)] == control);
+                if (has_annex) BOOST_CHECK_EQUAL(HexStr(stack.back()), given["annex"].get_str());
+
+                // The signature hash, for the inputs that carry a signature: BIP 342's message for this leaf.
+                if (!given["hashType"].isNull()) {
+                    const int hash_type{given["hashType"].getInt<int>()};
+                    BOOST_REQUIRE(hash_type >= 0 && hash_type <= 0xff);
+                    ScriptExecutionData execdata;
+                    execdata.m_annex_init = true;
+                    execdata.m_annex_present = has_annex;
+                    if (has_annex) execdata.m_annex_hash = (HashWriter{} << stack.back()).GetSHA256();
+                    execdata.m_tapleaf_hash_init = true;
+                    execdata.m_tapleaf_hash = leaf.hash;
+                    execdata.m_codeseparator_pos_init = true;
+                    execdata.m_codeseparator_pos = 0xFFFFFFFF;
+                    uint256 sighash;
+                    BOOST_REQUIRE(SignatureHashSchnorr(sighash, execdata, tx, n, static_cast<uint8_t>(hash_type), SigVersion::TAPSCRIPT, txdata, MissingDataBehavior::FAIL));
+                    BOOST_CHECK_EQUAL(HexStr(sighash), steps["sigHash"].get_str());
+                }
+
+                ScriptError err;
+                const TransactionSignatureChecker checker{&tx, n, spent[n].nValue, txdata, MissingDataBehavior::FAIL};
+                BOOST_CHECK_MESSAGE(VerifyScript(tx.vin[n].scriptSig, spent[n].scriptPubKey, &tx.vin[n].scriptWitness, CONSENSUS_FLAGS, checker, &err),
+                                    "consensus refused the spend: " << ScriptErrorString(err));
+                ++valid_inputs;
+            }
+        }
+    }
+    BOOST_CHECK_EQUAL(valid_inputs, 12);
+
+    // Invalid spends: consensus must refuse each one, with the error that BIP 360 names.
+    int invalid{0};
+    for (const UniValue& vec : file["invalidSpending"].getValues()) {
+        BOOST_TEST_CONTEXT("vector " << vec["id"].get_str())
+        {
+            CMutableTransaction mtx;
+            BOOST_REQUIRE(DecodeHexTx(mtx, vec["given"]["rawTx"].get_str()));
+            const CTransaction tx{mtx};
+            BOOST_REQUIRE_EQUAL(tx.vin.size(), 1U);
+            const CTxOut spent{VectorTxOut(vec["given"]["utxoSpent"])};
+            PrecomputedTransactionData txdata;
+            txdata.Init(tx, std::vector<CTxOut>{spent}, /*force=*/true);
+            ScriptError err;
+            const TransactionSignatureChecker checker{&tx, 0, spent.nValue, txdata, MissingDataBehavior::FAIL};
+            BOOST_CHECK(!VerifyScript(tx.vin[0].scriptSig, spent.scriptPubKey, &tx.vin[0].scriptWitness, CONSENSUS_FLAGS, checker, &err));
+            BOOST_CHECK_EQUAL(ScriptErrorString(err), ScriptErrorString(Bip360SpendError(vec["expected"]["error"].get_str())));
+            ++invalid;
+        }
+    }
+    BOOST_CHECK_EQUAL(invalid, 10);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

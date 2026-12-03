@@ -76,6 +76,7 @@ add_executable(test_bitcoin
   node_init_tests.cpp
   node_warnings_tests.cpp
   orphanage_tests.cpp
+  p2mr_pq_tests.cpp
   pcp_tests.cpp
   peerman_tests.cpp
   pmt_tests.cpp
@@ -147,6 +148,8 @@ include(TargetDataSources)
 target_json_data_sources(test_bitcoin
   data/base58_encode_decode.json
   data/bip341_wallet_vectors.json
+  data/bip360_p2mr_construction.json
+  data/bip360_p2mr_pqc_construction.json
   data/blockfilters.json
   data/key_io_invalid.json
   data/key_io_valid.json

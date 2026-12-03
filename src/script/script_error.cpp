@@ -113,6 +113,22 @@ std::string ScriptErrorString(const ScriptError serror)
             return "OP_IF/NOTIF argument must be minimal in tapscript";
         case SCRIPT_ERR_TAPSCRIPT_EMPTY_PUBKEY:
             return "Empty public key in tapscript";
+        case SCRIPT_ERR_P2MR_STACK_SIZE:
+            return "P2MR witness needs a script and a control block";
+        case SCRIPT_ERR_P2MR_WRONG_CONTROL_SIZE:
+            return "Invalid P2MR control block size";
+        case SCRIPT_ERR_P2MR_CONTROL_LOW_BIT:
+            return "P2MR control byte must have its low bit set";
+        case SCRIPT_ERR_DISCOURAGE_P2MR_DEPTH_ZERO:
+            return "P2MR depth-zero leaf spends need no signature, so they are non-standard";
+        case SCRIPT_ERR_TAPSCRIPT_PQ_PUBKEY_SIZE:
+            return "Public key size does not match its algorithm flag";
+        case SCRIPT_ERR_TAPSCRIPT_PQ_SIG_SIZE:
+            return "Invalid SHRINCS signature size";
+        case SCRIPT_ERR_TAPSCRIPT_PQ_SIG:
+            return "Invalid SHRINCS signature";
+        case SCRIPT_ERR_TAPSCRIPT_PQ_LARGE_OPERAND:
+            return "Stack element over 520 bytes used by an opcode that does not accept it";
         case SCRIPT_ERR_OP_CODESEPARATOR:
             return "Using OP_CODESEPARATOR in non-witness script";
         case SCRIPT_ERR_SIG_FINDANDDELETE:

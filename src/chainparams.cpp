@@ -23,7 +23,9 @@
 
 using util::SplitString;
 
-static void HandleDeploymentArgs(const ArgsManager& args, CChainParams::DeploymentOptions& options)
+//! regtest: whether this network may set the p2mr and pqsig heights. P2MR and leaf version 0xc2
+//! are a regtest-only prototype (doc/p2mr-pq.md), so every other network refuses them.
+static void HandleDeploymentArgs(const ArgsManager& args, CChainParams::DeploymentOptions& options, bool regtest)
 {
     for (const std::string& arg : args.GetArgs("-testactivationheight")) {
         const auto found{arg.find('@')};
@@ -39,6 +41,9 @@ static void HandleDeploymentArgs(const ArgsManager& args, CChainParams::Deployme
 
         const auto deployment_name{arg.substr(0, found)};
         if (const auto buried_deployment = GetBuriedDeployment(deployment_name)) {
+            if (!regtest && (*buried_deployment == Consensus::DEPLOYMENT_P2MR || *buried_deployment == Consensus::DEPLOYMENT_TAPSCRIPT_PQ)) {
+                throw std::runtime_error(strprintf("Invalid name (%s) for -testactivationheight=name@height: p2mr and pqsig may only be set on regtest.", arg));
+            }
             options.activation_heights[*buried_deployment] = *height;
         } else {
             throw std::runtime_error(strprintf("Invalid name (%s) for -testactivationheight=name@height.", arg));
@@ -88,12 +93,12 @@ static void HandleDeploymentArgs(const ArgsManager& args, CChainParams::Deployme
 
 void ReadMainNetArgs(const ArgsManager& args, CChainParams::MainNetOptions& options)
 {
-    HandleDeploymentArgs(args, options.dep_opts);
+    HandleDeploymentArgs(args, options.dep_opts, /*regtest=*/false);
 }
 
 void ReadTestNetArgs(const ArgsManager& args, CChainParams::TestNetOptions& options)
 {
-    HandleDeploymentArgs(args, options.dep_opts);
+    HandleDeploymentArgs(args, options.dep_opts, /*regtest=*/false);
 }
 
 void ReadSigNetArgs(const ArgsManager& args, CChainParams::SigNetOptions& options)
@@ -112,7 +117,7 @@ void ReadSigNetArgs(const ArgsManager& args, CChainParams::SigNetOptions& option
         }
         options.challenge.emplace(*val);
     }
-    HandleDeploymentArgs(args, options.dep_opts);
+    HandleDeploymentArgs(args, options.dep_opts, /*regtest=*/false);
 }
 
 void ReadRegTestArgs(const ArgsManager& args, CChainParams::RegTestOptions& options)
@@ -120,7 +125,7 @@ void ReadRegTestArgs(const ArgsManager& args, CChainParams::RegTestOptions& opti
     if (auto value = args.GetBoolArg("-fastprune")) options.fastprune = *value;
     if (HasTestOption(args, "bip94")) options.enforce_bip94 = true;
 
-    HandleDeploymentArgs(args, options.dep_opts);
+    HandleDeploymentArgs(args, options.dep_opts, /*regtest=*/true);
 }
 
 static std::unique_ptr<const CChainParams> globalChainParams;

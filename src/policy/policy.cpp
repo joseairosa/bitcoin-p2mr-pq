@@ -211,7 +211,15 @@ static bool CheckSigopsBIP54(const CTransaction& tx, const CCoinsViewCache& inpu
  *
  * We also check the total number of non-witness sigops across the whole transaction, as per BIP54.
  */
-TxValidationState ValidateInputsStandardness(const CTransaction& tx, const CCoinsViewCache& mapInputs)
+/** BIP 360 P2MR: a native witness v2 output with a 32-byte program. */
+static bool IsPayToMerkleRoot(const CScript& script_pubkey)
+{
+    int version;
+    std::vector<unsigned char> program;
+    return script_pubkey.IsWitnessProgram(version, program) && version == 2 && program.size() == WITNESS_V2_P2MR_SIZE;
+}
+
+TxValidationState ValidateInputsStandardness(const CTransaction& tx, const CCoinsViewCache& mapInputs, ScriptFeatureDeployments deployments)
 {
     TxValidationState state;
     if (tx.IsCoinBase()) {
@@ -232,6 +240,9 @@ TxValidationState ValidateInputsStandardness(const CTransaction& tx, const CCoin
             state.Invalid(TxValidationResult::TX_INPUTS_NOT_STANDARD, "bad-txns-nonstandard-inputs", strprintf("input %u script unknown", i));
             return state;
         } else if (whichType == TxoutType::WITNESS_UNKNOWN) {
+            // P2MR (BIP 360) is witness v2; its spends are standard once it is active. Before that,
+            // STANDARD_SCRIPT_VERIFY_FLAGS would check them by rules the chain does not enforce yet.
+            if (deployments.p2mr && IsPayToMerkleRoot(prev.scriptPubKey)) continue;
             // WITNESS_UNKNOWN failures are typically also caught with a policy
             // flag in the script interpreter, but it can be helpful to catch
             // this type of NONSTANDARD transaction earlier in transaction
@@ -262,7 +273,26 @@ TxValidationState ValidateInputsStandardness(const CTransaction& tx, const CCoin
     return state;
 }
 
-bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
+/** Policy for the stack items of a tapscript-style script path spend (P2TR or P2MR), after the
+ *  annex, script and control block are removed. */
+static bool IsTapLeafWitnessStandard(uint8_t leaf_version, std::span<const std::vector<unsigned char>> stack, ScriptFeatureDeployments deployments)
+{
+    if (leaf_version == TAPROOT_LEAF_TAPSCRIPT) {
+        // Leaf version 0xc0 (aka Tapscript, see BIP 342)
+        for (const auto& item : stack) {
+            if (item.size() > MAX_STANDARD_TAPSCRIPT_STACK_ITEM_SIZE) return false;
+        }
+    } else if (leaf_version == TAPROOT_LEAF_TAPSCRIPT_PQ) {
+        // Leaf version 0xc2. Until it is active, the chain treats it as an unknown leaf version
+        // (anyone can spend), while STANDARD_SCRIPT_VERIFY_FLAGS would already run it.
+        if (!deployments.tapscript_pq) return false;
+        // Consensus limits items to TAPSCRIPT_PQ_MAX_ELEMENT_SIZE so that a SHRINCS signature
+        // fits in one; policy adds no smaller limit.
+    }
+    return true;
+}
+
+bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs, ScriptFeatureDeployments deployments)
 {
     if (tx.IsCoinBase())
         return true; // Coinbases are skipped
@@ -333,12 +363,7 @@ bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
                 const auto& control_block = SpanPopBack(stack);
                 SpanPopBack(stack); // Ignore script
                 if (control_block.empty()) return false; // Empty control block is invalid
-                if ((control_block[0] & TAPROOT_LEAF_MASK) == TAPROOT_LEAF_TAPSCRIPT) {
-                    // Leaf version 0xc0 (aka Tapscript, see BIP 342)
-                    for (const auto& item : stack) {
-                        if (item.size() > MAX_STANDARD_TAPSCRIPT_STACK_ITEM_SIZE) return false;
-                    }
-                }
+                if (!IsTapLeafWitnessStandard(control_block[0] & TAPROOT_LEAF_MASK, stack, deployments)) return false;
             } else if (stack.size() == 1) {
                 // Key path spend (1 stack element after removing optional annex)
                 // (no policy rules apply)
@@ -346,6 +371,23 @@ bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
                 // 0 stack elements; this is already invalid by consensus rules
                 return false;
             }
+        }
+
+        // Check policy limits for P2MR spends (BIP 360): the Taproot script path rules above.
+        // Depth-zero leaves are refused by SCRIPT_VERIFY_DISCOURAGE_P2MR_DEPTH_ZERO.
+        if (witnessversion == 2 && witnessprogram.size() == WITNESS_V2_P2MR_SIZE && !p2sh) {
+            if (!deployments.p2mr) return false;
+            std::span stack{tx.vin[i].scriptWitness.stack};
+            if (stack.size() >= 2 && !stack.back().empty() && stack.back()[0] == ANNEX_TAG) {
+                // Annexes are nonstandard as long as no semantics are defined for them.
+                return false;
+            }
+            // A P2MR spend needs a script and a control block; anything less is invalid by consensus.
+            if (stack.size() < 2) return false;
+            const auto& control_block = SpanPopBack(stack);
+            SpanPopBack(stack); // Ignore script
+            if (control_block.empty()) return false; // Empty control block is invalid
+            if (!IsTapLeafWitnessStandard(control_block[0] & TAPROOT_LEAF_MASK, stack, deployments)) return false;
         }
     }
     return true;

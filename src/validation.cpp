@@ -890,15 +890,22 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
         return false; // state filled in by CheckTxInputs
     }
 
+    // Spends that rely on a prototype script feature are standard once it is active for the next block.
+    const CBlockIndex* tip{m_active_chainstate.m_chain.Tip()};
+    const ScriptFeatureDeployments script_features{
+        .p2mr = DeploymentActiveAfter(tip, m_active_chainstate.m_chainman, Consensus::DEPLOYMENT_P2MR),
+        .tapscript_pq = DeploymentActiveAfter(tip, m_active_chainstate.m_chainman, Consensus::DEPLOYMENT_TAPSCRIPT_PQ),
+    };
+
     if (m_pool.m_opts.require_standard) {
-        state = ValidateInputsStandardness(tx, m_view);
+        state = ValidateInputsStandardness(tx, m_view, script_features);
         if (state.IsInvalid()) {
             return false;
         }
     }
 
     // Check for non-standard witnesses.
-    if (tx.HasWitness() && m_pool.m_opts.require_standard && !IsWitnessStandard(tx, m_view)) {
+    if (tx.HasWitness() && m_pool.m_opts.require_standard && !IsWitnessStandard(tx, m_view, script_features)) {
         return state.Invalid(TxValidationResult::TX_WITNESS_MUTATED, "bad-witness-nonstandard");
     }
 
@@ -2282,6 +2289,15 @@ script_verify_flags GetBlockScriptFlags(const CBlockIndex& block_index, const Ch
     // Enforce BIP147 NULLDUMMY (activated simultaneously with segwit)
     if (DeploymentActiveAt(block_index, chainman, Consensus::DEPLOYMENT_SEGWIT)) {
         flags |= SCRIPT_VERIFY_NULLDUMMY;
+    }
+
+    // Enforce the prototype P2MR (BIP 360) and tapscript leaf version 0xc2 rules. They are never
+    // active unless a regtest sets their height (doc/p2mr-pq.md).
+    if (DeploymentActiveAt(block_index, chainman, Consensus::DEPLOYMENT_P2MR)) {
+        flags |= SCRIPT_VERIFY_P2MR;
+    }
+    if (DeploymentActiveAt(block_index, chainman, Consensus::DEPLOYMENT_TAPSCRIPT_PQ)) {
+        flags |= SCRIPT_VERIFY_TAPSCRIPT_PQ;
     }
 
     return flags;

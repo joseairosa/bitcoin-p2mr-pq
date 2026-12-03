@@ -64,6 +64,13 @@ inline constexpr int64_t VALIDATION_WEIGHT_PER_SIGOP_PASSED{50};
 // How much weight budget is added to the witness size (Tapscript only, see BIP 342).
 inline constexpr int64_t VALIDATION_WEIGHT_OFFSET{50};
 
+// Validation weight per non-empty SHRINCS signature check in tapscript leaf version 0xc2
+// (prototype). A BIP340 check costs VALIDATION_WEIGHT_PER_SIGOP_PASSED; these charge a
+// SHRINCS check its worst-case SHA256 compression count at 50 weight per 128 compressions,
+// rounded up (interpreter.cpp asserts this; doc/p2mr-pq.md shows the count and timings).
+inline constexpr int64_t VALIDATION_WEIGHT_PER_SHRINCS_STATEFUL_SIGOP{210};
+inline constexpr int64_t VALIDATION_WEIGHT_PER_SHRINCS_STATELESS_SIGOP{1100};
+
 template <typename T>
 std::vector<unsigned char> ToByteVector(const T& in)
 {

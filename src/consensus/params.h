@@ -32,8 +32,12 @@ enum BuriedDeployment : int16_t {
     // SCRIPT_VERIFY_WITNESS is enforced from genesis, but the check for downloading
     // missing witness data is not. BIP 147 also relies on hardcoded activation height.
     DEPLOYMENT_SEGWIT,
+    // Prototype soft forks (doc/p2mr-pq.md). They are never active on any network unless a
+    // test sets their height with -testactivationheight on regtest.
+    DEPLOYMENT_P2MR,         //!< BIP 360 Pay-to-Merkle-Root (SCRIPT_VERIFY_P2MR)
+    DEPLOYMENT_TAPSCRIPT_PQ, //!< Tapscript leaf version 0xc2 (SCRIPT_VERIFY_TAPSCRIPT_PQ)
 };
-constexpr bool ValidDeployment(BuriedDeployment dep) { return dep <= DEPLOYMENT_SEGWIT; }
+constexpr bool ValidDeployment(BuriedDeployment dep) { return dep <= DEPLOYMENT_TAPSCRIPT_PQ; }
 
 enum DeploymentPos : uint16_t {
     DEPLOYMENT_TESTDUMMY,
@@ -108,6 +112,10 @@ struct Params {
      * Note that segwit v0 script rules are enforced on all blocks except the
      * BIP 16 exception blocks. */
     int SegwitHeight;
+    /** Block heights at which the prototype P2MR (BIP 360) and tapscript leaf version 0xc2 rules
+     *  become active. std::numeric_limits<int>::max() (never) unless a regtest overrides them. */
+    int P2MRHeight{std::numeric_limits<int>::max()};
+    int TapscriptPQHeight{std::numeric_limits<int>::max()};
     /** Don't warn about unknown BIP 9 activations below this height.
      * This prevents us from warning about the CSV, segwit and taproot activations. */
     int MinBIP9WarningHeight;
@@ -153,6 +161,10 @@ struct Params {
             return CSVHeight;
         case DEPLOYMENT_SEGWIT:
             return SegwitHeight;
+        case DEPLOYMENT_P2MR:
+            return P2MRHeight;
+        case DEPLOYMENT_TAPSCRIPT_PQ:
+            return TapscriptPQHeight;
         } // no default case, so the compiler can warn about missing cases
         return std::numeric_limits<int>::max();
     }

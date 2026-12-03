@@ -20,6 +20,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -146,6 +147,19 @@ enum class script_verify_flag_name : uint8_t {
     // Making unknown public key versions (in BIP 342 scripts) non-standard
     SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_PUBKEYTYPE,
 
+    // P2MR validation (BIP 360): witness v2 outputs with a 32-byte program commit to a
+    // script tree root and have no key path. Prototype; regtest only (see doc/p2mr-pq.md).
+    SCRIPT_VERIFY_P2MR,
+
+    // Tapscript leaf version 0xc2 (draft): CHECKSIG takes an algorithm-flagged public key
+    // (0x01 SHRINCS, 0x02 BIP340), and stack elements up to 6000 bytes. Applies to P2TR and
+    // (with SCRIPT_VERIFY_P2MR) P2MR script paths. Prototype; regtest only.
+    SCRIPT_VERIFY_TAPSCRIPT_PQ,
+
+    // Making P2MR spends of a depth-zero leaf non-standard. BIP 360 lets them succeed without
+    // running the script, so anyone who sees the leaf script can spend such an output.
+    SCRIPT_VERIFY_DISCOURAGE_P2MR_DEPTH_ZERO,
+
     // Constants to point to the highest flag in use. Add new flags above this line.
     //
     SCRIPT_VERIFY_END_MARKER
@@ -232,6 +246,10 @@ struct ScriptExecutionData
 
     //! The hash of the corresponding output
     std::optional<uint256> m_output_hash;
+
+    //! Whether the script runs as a leaf version 0xc2 tapscript (SigVersion::TAPSCRIPT with
+    //! algorithm-flagged signature checks and stack elements up to 6000 bytes).
+    bool m_tapscript_pq = false;
 };
 
 /** Signature hash sizes */
@@ -245,6 +263,23 @@ inline constexpr size_t TAPROOT_CONTROL_BASE_SIZE = 33;
 inline constexpr size_t TAPROOT_CONTROL_NODE_SIZE = 32;
 inline constexpr size_t TAPROOT_CONTROL_MAX_NODE_COUNT = 128;
 inline constexpr size_t TAPROOT_CONTROL_MAX_SIZE = TAPROOT_CONTROL_BASE_SIZE + TAPROOT_CONTROL_NODE_SIZE * TAPROOT_CONTROL_MAX_NODE_COUNT;
+
+/** BIP 360 P2MR: witness v2 with a 32-byte program (the script tree's Merkle root). */
+inline constexpr size_t WITNESS_V2_P2MR_SIZE = 32;
+/** A P2MR control block is a control byte (leaf version | 1) and 32 * m path bytes, 0 <= m <= 128. */
+inline constexpr size_t P2MR_CONTROL_BASE_SIZE = 1;
+inline constexpr size_t P2MR_CONTROL_MAX_SIZE = P2MR_CONTROL_BASE_SIZE + TAPROOT_CONTROL_NODE_SIZE * TAPROOT_CONTROL_MAX_NODE_COUNT;
+
+/** Tapscript leaf version 0xc2: algorithm-flagged CHECKSIG. */
+inline constexpr uint8_t TAPROOT_LEAF_TAPSCRIPT_PQ = 0xc2;
+/** Algorithm flags: the first byte of a leaf version 0xc2 public key. Any other flag is
+ *  an upgradable key type: its signature checks succeed. */
+inline constexpr uint8_t TAPSCRIPT_PQ_ALGO_SHRINCS = 0x01;
+inline constexpr uint8_t TAPSCRIPT_PQ_ALGO_BIP340 = 0x02;
+/** Largest stack element a leaf version 0xc2 witness may hold. */
+inline constexpr size_t TAPSCRIPT_PQ_MAX_ELEMENT_SIZE = 6000;
+/** SHRINCS signatures in leaf version 0xc2 sign the 32-byte sighash under this context string. */
+inline constexpr std::string_view TAPSCRIPT_PQ_SHRINCS_CTX{"bitcoin-tx"};
 
 extern const HashWriter HASHER_TAPSIGHASH; //!< Hasher with tag "TapSighash" pre-fed to it.
 extern const HashWriter HASHER_TAPLEAF;    //!< Hasher with tag "TapLeaf" pre-fed to it.
@@ -285,6 +320,14 @@ public:
         return false;
     }
 
+    /** Leaf version 0xc2 signature check. algorithm is a known flag (TAPSCRIPT_PQ_ALGO_*),
+     *  key is the public key without its flag byte and of the algorithm's exact size, and
+     *  sig is non-empty. The caller (EvalChecksigTapscript) enforces all three. */
+    virtual bool CheckTapscriptPQSignature(uint8_t algorithm, std::span<const unsigned char> sig, std::span<const unsigned char> key, SigVersion sigversion, ScriptExecutionData& execdata, ScriptError* serror = nullptr) const
+    {
+        return false;
+    }
+
     virtual bool CheckLockTime(const CScriptNum& nLockTime) const
     {
          return false;
@@ -307,8 +350,11 @@ enum class MissingDataBehavior
     FAIL,         //!< Just act as if the signature was invalid
 };
 
+/** BIP 341/342 signature message. key_version is the BIP 342 key_version byte: 0 for
+ *  leaf version 0xc0 keys, and the algorithm flag for leaf version 0xc2 keys. It must be 0
+ *  for SigVersion::TAPROOT. */
 template<typename T>
-bool SignatureHashSchnorr(uint256& hash_out, ScriptExecutionData& execdata, const T& tx_to, uint32_t in_pos, uint8_t hash_type, SigVersion sigversion, const PrecomputedTransactionData& cache, MissingDataBehavior mdb);
+bool SignatureHashSchnorr(uint256& hash_out, ScriptExecutionData& execdata, const T& tx_to, uint32_t in_pos, uint8_t hash_type, SigVersion sigversion, const PrecomputedTransactionData& cache, MissingDataBehavior mdb, uint8_t key_version = 0);
 
 template <class T>
 class GenericTransactionSignatureChecker : public BaseSignatureChecker
@@ -324,12 +370,15 @@ private:
 protected:
     virtual bool VerifyECDSASignature(const std::vector<unsigned char>& vchSig, const CPubKey& vchPubKey, const uint256& sighash) const;
     virtual bool VerifySchnorrSignature(std::span<const unsigned char> sig, const XOnlyPubKey& pubkey, const uint256& sighash) const;
+    /** Verify a SHRINCS signature (without hashtype byte) on sighash under a 48-byte key. */
+    virtual bool VerifyShrincsSignature(std::span<const unsigned char> sig, std::span<const unsigned char> pubkey, const uint256& sighash) const;
 
 public:
     GenericTransactionSignatureChecker(const T* txToIn, unsigned int nInIn, const CAmount& amountIn, MissingDataBehavior mdb) : txTo(txToIn), m_mdb(mdb), nIn(nInIn), amount(amountIn), txdata(nullptr) {}
     GenericTransactionSignatureChecker(const T* txToIn, unsigned int nInIn, const CAmount& amountIn, const PrecomputedTransactionData& txdataIn, MissingDataBehavior mdb) : txTo(txToIn), m_mdb(mdb), nIn(nInIn), amount(amountIn), txdata(&txdataIn) {}
     bool CheckECDSASignature(const std::vector<unsigned char>& scriptSig, const std::vector<unsigned char>& vchPubKey, const CScript& scriptCode, SigVersion sigversion) const override;
     bool CheckSchnorrSignature(std::span<const unsigned char> sig, std::span<const unsigned char> pubkey, SigVersion sigversion, ScriptExecutionData& execdata, ScriptError* serror = nullptr) const override;
+    bool CheckTapscriptPQSignature(uint8_t algorithm, std::span<const unsigned char> sig, std::span<const unsigned char> key, SigVersion sigversion, ScriptExecutionData& execdata, ScriptError* serror = nullptr) const override;
     bool CheckLockTime(const CScriptNum& nLockTime) const override;
     bool CheckSequence(const CScriptNum& nSequence) const override;
 };
@@ -355,6 +404,11 @@ public:
         return m_checker.CheckSchnorrSignature(sig, pubkey, sigversion, execdata, serror);
     }
 
+    bool CheckTapscriptPQSignature(uint8_t algorithm, std::span<const unsigned char> sig, std::span<const unsigned char> key, SigVersion sigversion, ScriptExecutionData& execdata, ScriptError* serror = nullptr) const override
+    {
+        return m_checker.CheckTapscriptPQSignature(algorithm, sig, key, sigversion, execdata, serror);
+    }
+
     bool CheckLockTime(const CScriptNum& nLockTime) const override
     {
         return m_checker.CheckLockTime(nLockTime);
@@ -373,6 +427,9 @@ uint256 ComputeTapbranchHash(std::span<const unsigned char> a, std::span<const u
 /** Compute the BIP341 taproot script tree Merkle root from control block and leaf hash.
  *  Requires control block to have valid length (33 + k*32, with k in {0,1,..,128}). */
 uint256 ComputeTaprootMerkleRoot(std::span<const unsigned char> control, const uint256& tapleaf_hash);
+/** Compute the BIP 360 P2MR script tree Merkle root from a control block and leaf hash.
+ *  Requires the control block to have a valid length (1 + k*32, with k in {0,1,..,128}). */
+uint256 ComputeP2MRMerkleRoot(std::span<const unsigned char> control, const uint256& tapleaf_hash);
 
 bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& script, script_verify_flags flags, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptExecutionData& execdata, ScriptError* error = nullptr);
 bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& script, script_verify_flags flags, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptError* error = nullptr);

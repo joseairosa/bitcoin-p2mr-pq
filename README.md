@@ -416,9 +416,10 @@ Activation on mainnet would need what Taproot needed: a BIP, review, and adoptio
 
 The run on 4 Dec 2026 took 3 minutes. Before any step, it checked that the files on the test machine
 match the tested tree (`5005e2cb`). Its `src` folder is tree `6926e471`, which `git rev-parse <commit>:src`
-shows. The commit after the tested one changes only this README, to add these results. Two later commits
-changed the docs, comments in the stateful signer and one of its error messages, and added a test of BIP
-360's spend vectors. The end of this section gives their own runs.
+shows. The commit after the tested one changes only this README, to add these results. Later commits
+changed the docs, comments in the stateful signer and one of its error messages, added a test of BIP 360's
+spend vectors, and added the license text of BIP 360's test vectors. The end of this section gives their own
+runs.
 
 | Check | Result |
 |---|---|
@@ -445,6 +446,12 @@ own (git blob `abaf346a`). The same lints passed. The build compiled the three c
 warning. `p2mr_pq_tests`, `p2mr_pq_tests_activation` and `shrincs_signer_tests` passed: 35 test cases and
 45,465 assertions. The new case alone passed its 565 assertions. The commit after it changes only this
 README, to add these results.
+
+The next commit added the license text of BIP 360's three test vector files (`src/test/data/bip360_LICENSE`)
+and docs. The build and the tests do not read that file. The lints check it. Its own run, on 4 Dec 2026, took
+8 seconds. It checked that the files on the test machine match that commit's tree (`b3fb864e`), whose `src`
+folder is tree `efbc797a`. The same lints passed. The commit after it changes only this README, to add these
+results.
 
 ### 8.2 Existing behaviour is unchanged
 

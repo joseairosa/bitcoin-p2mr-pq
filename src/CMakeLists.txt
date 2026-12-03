@@ -111,6 +111,7 @@ add_library(bitcoin_common STATIC EXCLUDE_FROM_ALL
   common/pcp.cpp
   common/run_command.cpp
   common/settings.cpp
+  common/shrincs_signer.cpp
   common/signmessage.cpp
   common/system.cpp
   common/url.cpp

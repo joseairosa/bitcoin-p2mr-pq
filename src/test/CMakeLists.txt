@@ -103,6 +103,7 @@ add_executable(test_bitcoin
   serfloat_tests.cpp
   serialize_tests.cpp
   settings_tests.cpp
+  shrincs_signer_tests.cpp
   shrincs_tests.cpp
   sighash_tests.cpp
   sigopcount_tests.cpp

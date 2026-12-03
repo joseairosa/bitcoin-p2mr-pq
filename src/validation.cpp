@@ -2551,7 +2551,29 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
     blockundo.vtxundo.reserve(block.vtx.size() - 1);
     std::optional<swiftsync::BlockHints> hints;
     if (swiftsync_active) {
-        hints.emplace(m_swiftsync_ctx.ReadBlockHints(pindex->nHeight));
+        // A hints file holds one hint per output. One that is corrupt, or that was made for another
+        // chain, can stop matching before the aggregate check at its stop height. Up to that height the
+        // node keeps only some coins and writes no undo data, so it cannot go on. An exception here would
+        // not stop it: net_processing catches it, and the node would stall on this block.
+        size_t num_outputs{0};
+        for (const auto& tx : block.vtx) num_outputs += tx->vout.size();
+        std::string mismatch;
+        try {
+            hints.emplace(m_swiftsync_ctx.ReadBlockHints(pindex->nHeight));
+        } catch (const std::exception& e) {
+            mismatch = strprintf("cannot read its hints: %s", e.what());
+        }
+        if (hints && hints->Size() != num_outputs) {
+            mismatch = strprintf("%u hints for %u outputs", hints->Size(), num_outputs);
+        }
+        if (!hints || !mismatch.empty()) {
+            const std::string message{strprintf("SwiftSync: the hints file does not match block %s at height %d (%s)",
+                                                block_hash.ToString(), pindex->nHeight, mismatch)};
+            // A block template check is not evidence that the file is bad.
+            if (fJustCheck) return state.Error(message);
+            LogError("%s", message);
+            return FatalError(m_chainman.GetNotifications(), state, _("UTXO set check failed indicating a corrupt file. Restart with -reindex to recover."));
+        }
     }
     for (unsigned int i = 0; i < block.vtx.size(); i++)
     {

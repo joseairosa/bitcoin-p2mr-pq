@@ -89,6 +89,8 @@ private:
 
 public:
     BlockHints(std::vector<bool> hints) : m_hints{hints} {};
+    /** The number of hints: one per output of the block. */
+    size_t Size() const noexcept { return m_hints.size(); }
     void Next() noexcept { ++m_index; };
     bool IsCurrUnspent() const { return m_hints.at(m_index); }
 };

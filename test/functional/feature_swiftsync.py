@@ -10,9 +10,12 @@ It tests these properties:
 - The input prefetcher fetches nothing for the blocks that SwiftSync connects
 - The node restarts with a level 3 block check that reaches below the hints height
 - Block reorganizations are handled by the new node online
-- A faulty hints file is recognized by a new client and the new client can recover with a `-reindex`
+- A hints file that does not match the chain makes a new client stop with an error, and the new client
+  can recover with a `-reindex`
 """
-from test_framework.util import assert_equal
+import re
+
+from test_framework.util import assert_equal, p2p_port
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.wallet import MiniWallet
 
@@ -74,6 +77,9 @@ class SwiftSyncTest(BitcoinTestFramework):
             self.restart_node(1, extra_args=["-prune=1", "-checklevel=3", "-checkblocks=150"])
         assert_equal(full_node.getbestblockhash(), sync_node.getbestblockhash())
         self.log.info("Restart successful")
+        # The restart closed the connection. Connect again, so the pruned node follows the reorg below.
+        self.connect_nodes(0, 1)
+        old_tip = sync_node.getbestblockhash()
         self.log.info("Creating a hints file from a stale block")
         self.nodes[0].invalidateblock(self.nodes[0].getbestblockhash())
         mini_wallet.send_self_transfer(from_node=full_node)
@@ -86,18 +92,23 @@ class SwiftSyncTest(BitcoinTestFramework):
         mini_wallet.send_self_transfer(from_node=full_node)
         self.generate(full_node, nblocks=2, sync_fun=self.no_op)
         self.log.info("Asserting pruned node can reorganize")
-        self.connect_nodes(0, 1)
+        # The nodes are still connected. (v32.1's connect_nodes first waits until they are not.)
         self.sync_blocks([full_node, sync_node])
         assert_equal(full_node.getbestblockhash(), sync_node.getbestblockhash())
+        # Its old tip left the active chain, so the node reorganized: it did not only add blocks.
+        assert_equal(sync_node.getblockheader(old_tip)["confirmations"], -1)
         self.log.info("Reorganize successful")
-        self.log.info("Syncing a third node to a bad hints file and waiting for crash")
-        try:
-            self.start_node(2, extra_args=["-prune=1", f"-utxohints={bad_hints_path}"])
-            self.connect_nodes(0, 2)
-            self.sync_blocks([full_node, fail_node])
-            raise AssertionError("Syncing with a stale or faulty hints file should not be possible.")
-        except Exception:
-            self.wait_for_node_exit(2, timeout=5)
+        self.log.info("Syncing a third node to a bad hints file: it must stop with an error")
+        # The bad file ends at the stale block. The block that replaced it holds other transactions,
+        # so the hints stop matching there. SwiftSync cannot go on with hints that do not match, so the
+        # node must stop, not stall on that block. Node 0 makes the connection, so nothing polls node 2
+        # while it stops.
+        stale_height = BASE_BLOCKS + NUM_SWIFTSYNC_BLOCKS + NUM_ADDITIONAL_BLOCKS
+        replaced_block = full_node.getblockhash(stale_height)
+        self.start_node(2, extra_args=["-prune=1", f"-utxohints={bad_hints_path}"])
+        with fail_node.assert_debug_log(expected_msgs=[f"SwiftSync: the hints file does not match block {replaced_block} at height {stale_height}"]):
+            full_node.addnode(f"127.0.0.1:{p2p_port(2)}", "onetry")
+            fail_node.wait_until_stopped(expect_error=True, expected_stderr=re.compile("UTXO set check failed indicating a corrupt file"))
         self.log.info("Reindexing to test the new node can recover")
         self.start_node(2, extra_args=["-prune=1", "-reindex"])
         self.connect_nodes(0, 2)

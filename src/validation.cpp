@@ -3090,7 +3090,9 @@ bool Chainstate::ConnectTip(
              Ticks<MillisecondsDouble>(time_2 - time_1));
     {
         CoinsViewOverlay& view{*m_coins_views->m_connect_block_view};
-        const auto reset_guard{view.StartFetching(*block_to_connect)};
+        // SwiftSync reads no spent coins below its hints height, so fetching them would be wasted
+        // work, and ConnectBlock would leave the fetch queue unconsumed.
+        const auto reset_guard{m_swiftsync_ctx.IsPossible() ? view.CreateResetGuard() : view.StartFetching(*block_to_connect)};
         bool rv = ConnectBlock(*block_to_connect, state, pindexNew, view);
         if (m_chainman.m_options.signals) {
             m_chainman.m_options.signals->BlockChecked(block_to_connect, state);
@@ -4743,6 +4745,13 @@ VerifyDBResult CVerifyDB::VerifyDB(
                     return VerifyDBResult::CORRUPTED_BLOCK_DB;
                 }
             }
+        }
+        // SwiftSync connects the blocks below its hints height without undo data, so they cannot
+        // be disconnected. Only go back as far as there is undo data.
+        if (nCheckLevel >= 3 && !(pindex->nStatus & BLOCK_HAVE_UNDO)) {
+            LogInfo("Block verification stopping at height %d (no undo data). This could be due to SwiftSync.", pindex->nHeight);
+            skipped_no_block_data = true;
+            break;
         }
         // check level 3: check for inconsistencies during memory-only disconnect of tip blocks
         size_t curr_coins_usage = coins.DynamicMemoryUsage() + chainstate.CoinsTip().DynamicMemoryUsage();

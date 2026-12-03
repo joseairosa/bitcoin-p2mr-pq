@@ -28,6 +28,7 @@
 static constexpr uint8_t DB_COIN{'C'};
 static constexpr uint8_t DB_BEST_BLOCK{'B'};
 static constexpr uint8_t DB_HEAD_BLOCKS{'H'};
+static constexpr uint8_t DB_SWIFTSYNC_HEIGHT{'S'};
 // Keys used in previous version that might still be found in the DB:
 static constexpr uint8_t DB_COINS{'c'};
 
@@ -122,6 +123,19 @@ uint256 CCoinsViewDB::GetBestBlock() const {
     if (!m_db->Read(DB_BEST_BLOCK, hashBestChain))
         return uint256();
     return hashBestChain;
+}
+
+std::optional<uint32_t> CCoinsViewDB::GetSwiftSyncHeight() const
+{
+    uint32_t height;
+    if (!m_db->Read(DB_SWIFTSYNC_HEIGHT, height)) return std::nullopt;
+    return height;
+}
+
+void CCoinsViewDB::WriteSwiftSyncHeight(uint32_t height)
+{
+    // Synced, so that the record is on disk before any coin of the run.
+    m_db->Write(DB_SWIFTSYNC_HEIGHT, height, /*fSync=*/true);
 }
 
 std::vector<uint256> CCoinsViewDB::GetHeadBlocks() const {

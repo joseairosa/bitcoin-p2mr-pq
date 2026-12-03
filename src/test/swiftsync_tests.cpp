@@ -6,11 +6,13 @@
 #include <streams.h>
 #include <swiftsync.h>
 #include <test/util/setup_common.h>
+#include <txdb.h>
 #include <util/check.h>
 #include <validation.h>
 #include <boost/test/unit_test.hpp>
 #include <cstdint>
 #include <cstdio>
+#include <optional>
 #include <vector>
 
 namespace {
@@ -121,8 +123,9 @@ BOOST_AUTO_TEST_CASE(swiftsync_hintfile_test)
 
 BOOST_FIXTURE_TEST_CASE(swiftsync_verifydb_undo_stop, TestChain100Setup)
 {
-    // SwiftSync leaves every block from height 1 to its hints height without undo data. The level 3
-    // block check stops at such a run of blocks, but must still report undo data lost on its own.
+    // SwiftSync leaves every block from height 1 to its hints height without undo data, and the coins
+    // database records that height. The level 3 block check stops at those blocks only. It must report
+    // undo data lost anywhere else, and every lost undo data on a database that SwiftSync did not build.
     ChainstateManager& chainman{*Assert(m_node.chainman)};
     Chainstate& chainstate{chainman.ActiveChainstate()};
     // The check disconnects blocks from the coins on disk, so they must be at the tip.
@@ -138,21 +141,34 @@ BOOST_FIXTURE_TEST_CASE(swiftsync_verifydb_undo_stop, TestChain100Setup)
         for (int h{0}; h <= tip; ++h) chainstate.m_chain[h]->nStatus = saved[h];
         return result;
     };
-    // The block that loses its undo data, 10 blocks below the tip.
+    // 10 blocks below the tip: the block that loses its undo data, and later the hints height.
     const int lost{tip - 10};
     const auto drop_undo = [&](int height) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) { chainstate.m_chain[height]->nStatus &= ~BLOCK_HAVE_UNDO; };
 
     // Control: every block has its undo data.
     BOOST_CHECK(verify() == VerifyDBResult::SUCCESS);
-    // SwiftSync's shape: no undo data from height 1 up to that block. The check stops there.
+
+    // No SwiftSync run built this database.
+    BOOST_REQUIRE(!chainstate.CoinsDB().GetSwiftSyncHeight());
+    // SwiftSync's shape, no undo data from height 1 up to that block: here that is lost undo data.
     for (int h{1}; h <= lost; ++h) drop_undo(h);
-    BOOST_CHECK(verify() == VerifyDBResult::SKIPPED_MISSING_BLOCKS);
-    // One block lost its undo flag, on a node that never used SwiftSync: that is corruption.
+    BOOST_CHECK(verify() == VerifyDBResult::CORRUPTED_BLOCK_DB);
+    // Two blocks lost their undo data, and block 1 still has its own.
+    drop_undo(lost - 1);
     drop_undo(lost);
     BOOST_CHECK(verify() == VerifyDBResult::CORRUPTED_BLOCK_DB);
-    // The same when height 1 has no undo data either, as after pruning: the parent still has it.
+    // Only block 1 lost its undo data. Its parent, the genesis block, never has any.
     drop_undo(1);
-    drop_undo(lost);
+    BOOST_CHECK(verify() == VerifyDBResult::CORRUPTED_BLOCK_DB);
+
+    // A SwiftSync run with hints height `lost` built this database.
+    chainstate.CoinsDB().WriteSwiftSyncHeight(static_cast<uint32_t>(lost));
+    BOOST_REQUIRE(chainstate.CoinsDB().GetSwiftSyncHeight() == std::optional<uint32_t>{static_cast<uint32_t>(lost)});
+    // SwiftSync's shape: the check stops at the hints height.
+    for (int h{1}; h <= lost; ++h) drop_undo(h);
+    BOOST_CHECK(verify() == VerifyDBResult::SKIPPED_MISSING_BLOCKS);
+    // The block above the hints height lost its undo data too: SwiftSync did not leave it so.
+    for (int h{1}; h <= lost + 1; ++h) drop_undo(h);
     BOOST_CHECK(verify() == VerifyDBResult::CORRUPTED_BLOCK_DB);
 }
 

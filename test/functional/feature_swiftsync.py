@@ -12,12 +12,15 @@ It tests these properties:
 - Block reorganizations are handled by the new node online
 - A hints file that does not match the chain makes a new client stop with an error, and the new client
   can recover with a `-reindex`
+- A node stopped below the hints height refuses to start, with or without the hints file, and a `-reindex`
+  runs SwiftSync again from genesis
 """
 import re
 
 from test_framework.address import ADDRESS_BCRT1_UNSPENDABLE
 from test_framework.util import assert_equal, assert_raises_rpc_error, p2p_port
 from test_framework.test_framework import BitcoinTestFramework
+from test_framework.test_node import ErrorMatch
 from test_framework.wallet import MiniWallet
 
 BASE_BLOCKS = 200
@@ -28,16 +31,17 @@ BAD_FILE = "bad.hints"
 
 class SwiftSyncTest(BitcoinTestFramework):
     def set_test_params(self):
-        self.num_nodes = 3
+        self.num_nodes = 4
         self.setup_clean_chain = True
 
     def setup_network(self):
-        self.add_nodes(3)
+        self.add_nodes(4)
 
     def run_test(self):
         full_node = self.nodes[0]
         sync_node = self.nodes[1]
         fail_node = self.nodes[2]
+        stop_node = self.nodes[3]
         self.start_node(0)
         mini_wallet = MiniWallet(full_node)
         ## Coinbase outputs are treated differently by the SwiftSync protocol as their inputs are ignored.
@@ -121,6 +125,29 @@ class SwiftSyncTest(BitcoinTestFramework):
         self.sync_blocks([full_node, fail_node])
         assert_equal(full_node.getbestblockhash(), fail_node.getbestblockhash())
         self.log.info("New node synced successfully")
+        self.log.info("Stopping a fourth node below the hints height: it must not start again without -reindex")
+        # Below the hints height, SwiftSync keeps only the coins that are still unspent at that height, and its
+        # running total lives only in memory. After a restart, the node would check the next block without them,
+        # so it must refuse to start. The blocks go in one at a time, so the node stops at a known height.
+        stop_height = BASE_BLOCKS + NUM_SWIFTSYNC_BLOCKS // 5
+        self.start_node(3, extra_args=["-prune=1", f"-utxohints={hints_path}"])
+        for height in range(1, stop_height + 1):
+            stop_node.submitblock(full_node.getblock(full_node.getblockhash(height), 0))
+        assert_equal(stop_node.getblockcount(), stop_height)
+        self.stop_node(3)
+        # A load failure that a reindex can fix prints its message without "Error: ", then asks for the reindex.
+        refusal = f"SwiftSync stopped at height {stop_height}, before its hints height {hints_height}, so the coins database is incomplete. Please restart with -reindex"
+        stop_node.assert_start_raises_init_error(extra_args=["-prune=1", f"-utxohints={hints_path}"],
+                                                 expected_msg=refusal, match=ErrorMatch.PARTIAL_REGEX)
+        # The coins database records the run, so the node refuses without the hints file as well.
+        stop_node.assert_start_raises_init_error(extra_args=["-prune=1"], expected_msg=refusal, match=ErrorMatch.PARTIAL_REGEX)
+        self.log.info("Reindexing: SwiftSync runs again from genesis and completes")
+        with stop_node.assert_debug_log(expected_msgs=["SwiftSync IBD succeeded."]):
+            self.start_node(3, extra_args=["-prune=1", f"-utxohints={hints_path}", "-reindex"])
+            self.connect_nodes(0, 3)
+            self.sync_blocks([full_node, stop_node])
+        assert_equal(full_node.getbestblockhash(), stop_node.getbestblockhash())
+        self.log.info("Reindexed node synced successfully")
 
 if __name__ == '__main__':
     SwiftSyncTest(__file__).main()

@@ -2365,8 +2365,12 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
     // (its coinbase is unspendable)
     if (block_hash == params.GetConsensus().hashGenesisBlock) {
         m_swiftsync_ctx.StartFromGenesis();
-        if (!fJustCheck)
+        if (!fJustCheck) {
+            // A SwiftSync coins database can only go on once its tip reaches the hints height (see
+            // CompleteChainstateInitialization). Record the run before any of its coins reach the disk.
+            if (m_swiftsync_ctx.IsPossible()) CoinsDB().WriteSwiftSyncHeight(m_swiftsync_ctx.StopHeight());
             view.SetBestBlock(pindex->GetBlockHash());
+        }
         return true;
     }
 
@@ -4730,6 +4734,7 @@ VerifyDBResult CVerifyDB::VerifyDB(
     LogInfo("Verification progress: 0%%");
 
     const bool is_snapshot_cs{chainstate.m_from_snapshot_blockhash};
+    const std::optional<uint32_t> swiftsync_height{chainstate.CoinsDB().GetSwiftSyncHeight()};
 
     for (pindex = chainstate.m_chain.Tip(); pindex && pindex->pprev; pindex = pindex->pprev) {
         const int percentageDone = std::max(1, std::min(99, (int)(((double)(chainstate.m_chain.Height() - pindex->nHeight)) / (double)nCheckDepth * (nCheckLevel >= 4 ? 50 : 100))));
@@ -4771,13 +4776,13 @@ VerifyDBResult CVerifyDB::VerifyDB(
                 }
             }
         }
-        // SwiftSync connects every block from height 1 to its hints height without undo data, so
-        // they cannot be disconnected. Only go back as far as there is undo data. A block without
-        // undo data whose parent or the block at height 1 has undo data was not left so by
-        // SwiftSync: the check below goes on, and reports the lost undo data.
-        if (nCheckLevel >= 3 && !(pindex->nStatus & BLOCK_HAVE_UNDO) &&
-            !(pindex->pprev->nStatus & BLOCK_HAVE_UNDO) && !(chainstate.m_chain[1]->nStatus & BLOCK_HAVE_UNDO)) {
-            LogInfo("Block verification stopping at height %d (no undo data). This could be due to SwiftSync.", pindex->nHeight);
+        // SwiftSync connects every block from height 1 to its hints height without undo data, so they
+        // cannot be disconnected. Stop at those blocks when SwiftSync built this coins database. Any
+        // other block without undo data, or any block on a database that SwiftSync did not build, lost
+        // it: the check below goes on, and reports the lost undo data.
+        if (nCheckLevel >= 3 && !(pindex->nStatus & BLOCK_HAVE_UNDO) && swiftsync_height &&
+            static_cast<uint32_t>(pindex->nHeight) <= *swiftsync_height) {
+            LogInfo("Block verification stopping at height %d (no undo data). SwiftSync connected the blocks up to height %u without it.", pindex->nHeight, *swiftsync_height);
             skipped_no_block_data = true;
             break;
         }

@@ -52,6 +52,12 @@ public:
     uint256 GetBestBlock() const override;
     std::vector<uint256> GetHeadBlocks() const override;
     void BatchWrite(CoinsViewCacheCursor& cursor, const uint256& block_hash) override;
+    //! The hints height of the SwiftSync run that built this database, if one did. Until its tip reaches
+    //! that height, such a database holds only the coins that are still unspent at that height.
+    std::optional<uint32_t> GetSwiftSyncHeight() const;
+    //! Records that a SwiftSync run with this hints height builds this database. Call it before the run
+    //! writes any coin: it reaches the disk at once. The record stays until the database is wiped.
+    void WriteSwiftSyncHeight(uint32_t height);
     //! Get a cursor to iterate over the whole state.
     std::unique_ptr<CCoinsViewCursor> Cursor() const;
 

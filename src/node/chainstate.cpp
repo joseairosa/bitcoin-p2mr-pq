@@ -123,6 +123,15 @@ static ChainstateLoadResult CompleteChainstateInitialization(
                 return {ChainstateLoadStatus::FAILURE, _("Error initializing block database")};
             }
             assert(chainstate->m_chain.Tip() != nullptr);
+            // Below its hints height, SwiftSync keeps only the coins that are still unspent at that height,
+            // and its running total lives only in memory. Such a database cannot go on: the next block can
+            // spend a coin that it never stored, and the node would mark that valid block invalid.
+            if (const auto swiftsync_height{chainstate->CoinsDB().GetSwiftSyncHeight()};
+                swiftsync_height && static_cast<uint32_t>(chainstate->m_chain.Height()) < *swiftsync_height) {
+                return {ChainstateLoadStatus::FAILURE,
+                        strprintf(_("SwiftSync stopped at height %d, before its hints height %u, so the coins database is incomplete. Please restart with -reindex"),
+                                  chainstate->m_chain.Height(), *swiftsync_height)};
+            }
         }
     }
 

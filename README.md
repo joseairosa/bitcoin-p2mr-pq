@@ -416,9 +416,9 @@ Activation on mainnet would need what Taproot needed: a BIP, review, and adoptio
 
 The run on 4 Dec 2026 took 3 minutes. Before any step, it checked that the files on the test machine
 match the tested tree (`5005e2cb`). Its `src` folder is tree `6926e471`, which `git rev-parse <commit>:src`
-shows. The commit after the tested one changes only this README, to add these results. A later commit
-changed the docs, comments in the stateful signer and one of its error messages. The end of this section
-gives its own run.
+shows. The commit after the tested one changes only this README, to add these results. Two later commits
+changed the docs, comments in the stateful signer and one of its error messages, and added a test of BIP
+360's spend vectors. The end of this section gives their own runs.
 
 | Check | Result |
 |---|---|
@@ -437,6 +437,14 @@ behaviour. Its own run, on 4 Dec 2026, took 5 minutes. It checked that the files
 that commit's tree (`83559d0a`), whose `src` folder is tree `c974d97b`. The same lints passed. The build
 passed, with 14 warnings, all inside the same Boost header. `shrincs_signer_tests` is the only test that
 reaches the changed code: its 16 test cases and 783 assertions passed.
+
+The next commit added BIP 360's spend test vectors, a test case that reads them (section 8.3) and docs. Its
+own run, on 4 Dec 2026, took 24 seconds. It checked that the files on the test machine match that commit's
+tree (`f2953bf7`), whose `src` folder is tree `dc5dda16`. It also checked that the vector file is BIP 360's
+own (git blob `abaf346a`). The same lints passed. The build compiled the three changed files with no
+warning. `p2mr_pq_tests`, `p2mr_pq_tests_activation` and `shrincs_signer_tests` passed: 35 test cases and
+45,465 assertions. The new case alone passed its 565 assertions. The commit after it changes only this
+README, to add these results.
 
 ### 8.2 Existing behaviour is unchanged
 

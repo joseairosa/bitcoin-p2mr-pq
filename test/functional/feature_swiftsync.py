@@ -64,7 +64,7 @@ class SwiftSyncTest(BitcoinTestFramework):
         # aggregate are the node's own. So before the hints height the node checks no template, and the
         # sync below still ends with a balanced aggregate.
         assert_raises_rpc_error(-1, "SwiftSync: the node cannot check a block template before the hints height",
-                                sync_node.generateblock, ADDRESS_BCRT1_UNSPENDABLE, [])
+                                self.generateblock, sync_node, ADDRESS_BCRT1_UNSPENDABLE, [], sync_fun=self.no_op)
         # SwiftSync reads no spent coins below the hints height, so the input prefetcher must not
         # fetch them: a fetch queue left unconsumed logs this warning (a debug build stops).
         # SwiftSync's own success line is the control that this is the right log.

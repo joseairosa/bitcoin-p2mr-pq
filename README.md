@@ -415,8 +415,10 @@ Activation on mainnet would need what Taproot needed: a BIP, review, and adoptio
 ### 8.1 Results of the full test run
 
 The run on 4 Dec 2026 took 3 minutes. Before any step, it checked that the files on the test machine
-match the tested tree (`5005e2cb`). The commit after the tested one changes only this README, to add
-these results.
+match the tested tree (`5005e2cb`). Its `src` folder is tree `6926e471`, which `git rev-parse <commit>:src`
+shows. The commit after the tested one changes only this README, to add these results. A later commit
+changed the docs, comments in the stateful signer and one of its error messages. The end of this section
+gives its own run.
 
 | Check | Result |
 |---|---|
@@ -458,7 +460,8 @@ these results.
 
 Medians of 5 alternating rounds, at least 5 s per benchmark, on 3 Dec 2026. The branch's `bench_bitcoin` was
 built that day. Since then, the code these benchmarks run has not changed: later changes touched only start-up
-argument checks, a comment and the stateful signer. Other users' jobs shared the box: its load was between 1.3 and 4 after 9 of
+argument checks, a comment, the stateful signer, and a new benchmark of the slowest blocks with its build entry.
+Other users' jobs shared the box: its load was between 1.3 and 4 after 9 of
 the 10 runs, and 18 after the branch's last run.
 
 The largest change, CheckBlockTest at +1.6%, is in code that this branch does not change, so it shows how
@@ -472,7 +475,7 @@ caused the drop is not proven: the difference is close to the variation between 
 | Test | What it proves |
 |---|---|
 | `shrincs_tests` | The C++ SHRINCS code matches the reference test vectors. Every single-bit change to a signature fails. Sizes and the signing context are bound. |
-| `shrincs_signer_tests` | The stateful signer never signs with one state counter value twice: not after a crash between saving the state and signing, not when a save fails, not with two signers on one state file in one process or two, not from four threads at once, and not from a corrupt or foreign state file. A new state file starts at the counter it is given (section 11.3). |
+| `shrincs_signer_tests` | The stateful signer never signs with one state counter value twice: not after a crash between saving the state and signing, not when a save fails, not with two signers on one state file in one process or two, not from four threads at once, and not from a corrupt or foreign state file. Only `Generate()` makes a state file, at counter 0. A restored key signs only statelessly (section 11.3). |
 | `contrib/p2mr-pq/shrincs-diff` | The C++ SHRINCS code and the reference Python code give the same keys, the same signatures and the same accept or reject, for fresh, mutated and random signatures |
 | `p2mr_pq_tests` | P2MR spend rules, 0xc2 rules, hybrid and threshold leaves, validation weights, large-element limits, policy, the signature cache, and the `p2mr` and `pqsig` heights refused off regtest. BIP 360's own construction test vectors: the root, leaf hashes, control blocks, output script and address of each of their 13 script trees. |
 | `p2mr_pq_tests_activation` | Block script flags follow the activation heights |
@@ -682,10 +685,10 @@ What the runs showed:
 **After the fixes (4 Dec 2026).** The branch `swiftsync` now also has these changes:
 
 - Below the hints height, the node no longer starts the input prefetcher for a block.
-- The start-up check stops at the first block without undo data, as it already stops at a pruned block,
-  and the node starts. It stops there only when the block's parent and block 1 have no undo data either,
-  which is how SwiftSync leaves them. Lost undo data anywhere else is still reported as corruption. One
-  assumeutxo case, a block with its data but no undo data, is not checked.
+- The start-up check stops at the first block without undo data, and the node starts. It stops there
+  only when SwiftSync built this coins database and the block is at or below the hints height. The node
+  records that height in the coins database before SwiftSync writes its first coin. Without that record,
+  the check works as in v32.1, so lost undo data anywhere else is still reported as corruption.
 - A hints file that does not match a block makes the node stop with an error. Before, a block with more
   outputs than its hints threw an exception that the network code caught. The node then stayed on that
   block: in our test it neither stopped nor moved on within 60 s. The port's own test for a bad hints file
@@ -710,12 +713,16 @@ load from 1.9 to 26.7.
 - This sync ends at the hints height, so the fixed build never starts the prefetcher, and its two rows do
   the same work. Their runs overlap, apart from the 254 s run. During that run other jobs raised the box's
   load from 17 to 27.
-- These runs had the first two changes. The later ones add a count of each block's outputs and checks that
-  run only for block templates and at start-up. They were not timed.
-- **Not tested yet: a stop during SwiftSync.** A review found this by reading the code. After a restart,
-  SwiftSync is off, but the coins on disk hold only outputs that are still unspent at the hints height. So
-  a later block that spends an output spent before the hints height may fail as having missing inputs, and
-  the node would not finish its sync. A test with `-stopatheight` comes first, then a fix if it fails.
+- These runs had the first two changes. The later ones add a count of each block's outputs, checks that
+  run only for block templates and at start-up, and the record of the hints height. They were not timed.
+- **A stop during SwiftSync.** A review found by reading the code that a node stopped below the hints
+  height could not finish its sync. Its coins on disk hold only the outputs that are still unspent at the
+  hints height, and after a restart SwiftSync is off. A probe on the earlier code showed it: a node stopped
+  at block 220, with a hints file for block 300, rejected the next valid block with
+  `bad-txns-inputs-missingorspent` and stayed at block 220. Now such a node refuses to start: "SwiftSync
+  stopped at height 220, before its hints height 300, so the coins database is incomplete. Please restart
+  with -reindex". A restart with `-reindex` runs SwiftSync again from genesis. `feature_swiftsync.py`
+  tests the refusal, with and without `-utxohints`, and the reindex after it.
 
 **SwiftSync's trust model.** The hints file is untrusted input. A wrong file makes the node stop with an
 error, at the first block that its hints do not fit or at the hints height. It cannot give the node a wrong coin set, except by a chance of about 1 in 2^64:
@@ -804,9 +811,12 @@ sixth point.
   state before it returns the key. Nothing gives an existing key a new state, so a restored key signs only
   statelessly. It also signs only statelessly when its state file is corrupt or made for another key, or
   when a save fails. `shrincs_signer_tests` tries to make it reuse a state in each of those ways. It cannot
-  notice an old copy of its state file put back in place or copied to a second device, or two names for one
-  state file (a hard link or a bind mount). And it keeps its state in a plain file, which the spec calls
-  unprotected storage. So a wallet must never back up, restore or copy the state file.
+  notice an old copy of its state file put back in place, for example from a backup, a disk or virtual
+  machine snapshot, or a cloud sync folder, or a copy used on a second device. Nor can it notice two names
+  for one state file: a hard link, a bind mount, or, in one process, two spellings that differ only in
+  letter case on a file system that ignores case (the default on macOS and Windows). And it keeps its state
+  in a plain file, which the spec calls unprotected storage. So a wallet must never back up, restore or copy
+  the state file.
 
 ### 11.4 A one-leaf P2MR tree is anyone-can-spend
 

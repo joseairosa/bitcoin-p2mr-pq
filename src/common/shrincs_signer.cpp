@@ -140,7 +140,9 @@ util::Result<StatefulSigner::NewKey> StatefulSigner::Generate(const fs::path& st
         LOCK(s.m_mutex);
         s.m_state = State{};
         s.m_state.exhausted = !SelectStatefulLeaf(shape, depth, 0).has_value();
-        if (!s.Save(s.m_state)) return util::Error{Untranslated(strprintf("Cannot write %s.", fs::PathToString(s.m_state_file)))};
+        // A save can fail after its rename, when the folder sync fails. Then a counter 0 file stays for a key
+        // that this call never returns, and a later Generate() at that name refuses.
+        if (!s.Save(s.m_state)) return util::Error{Untranslated(strprintf("Cannot write %s. A file may be left at that name for a key that was never returned: delete it before you try again.", fs::PathToString(s.m_state_file)))};
         if (s.m_state.exhausted) s.m_stateless_reason = REASON_USED_UP;
     }
     return NewKey{std::move(*signer), *key};

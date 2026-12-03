@@ -46,19 +46,23 @@ namespace shrincs {
  * - The counter never goes down. RaiseCounter() can only move it up.
  *
  * What it cannot catch:
- * - A copy of the state file used again: an older copy put back, for example from a backup
- *   or a disk snapshot, or a copy on a second device. Never back up, restore or copy the
- *   state file. Back up the secret key only: Open() on a missing state file signs only
- *   statelessly.
+ * - A copy of the state file used again: an older copy put back, for example from a backup,
+ *   a disk or virtual machine snapshot, or a cloud sync folder, or a copy on a second device.
+ *   Never back up, restore or copy the state file. Back up the secret key only: Open() on a
+ *   missing state file signs only statelessly.
  * - Two names for one state file that it cannot tell apart, such as a hard link or a bind
- *   mount. Each name gets its own lock, so two signers could use the file at once.
+ *   mount. Each name gets its own lock, so two signers could use the file at once. On a file
+ *   system that ignores letter case (the default on macOS and Windows), two spellings of one
+ *   name, such as "State" and "state", can give two signers in one process.
  * - Any other change to the file behind its back. The draft asks for storage that is
  *   durable, rollback-resistant and protected against unauthorized change, such as a secure
  *   element or a TPM, and it calls a folder the user can reach unprotected storage. A plain
  *   file is not enough, so this class shows the draft's other rules only.
  *
  * This class is about state. The SHRINCS code it calls (crypto/shrincs.h) is not constant
- * time and does not wipe its own copies of secrets, so it is for regtest and research only.
+ * time and does not wipe its own copies of secrets. Generate() does not wipe its own copy of
+ * the new secret key, and the key it returns is the caller's to wipe. So this class is for
+ * regtest and research only.
  */
 class StatefulSigner
 {
@@ -100,8 +104,10 @@ public:
      *  so that it has no counter to raise and saves nothing, or if the new state cannot be
      *  saved; the signer then signs only statelessly. */
     bool RaiseCounter(uint64_t next) EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
-    /** Never signs statefully with this key again. False if that cannot be saved (the signer
-     *  still signs only statelessly until it closes), or if the file holds another key's state. */
+    /** Marks this signer's state file retired, so that it never signs statefully again. It acts
+     *  on this file only: if the key's state file has another name, that file stays as it is.
+     *  False if that cannot be saved (the signer still signs only statelessly until it closes),
+     *  or if the file holds another key's state. */
     bool Retire() EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
 
     //! The counter value the next stateful signature will use, or nullopt if the signer signs only statelessly.

@@ -298,10 +298,12 @@ anyone can spend it. Wallets must wait for both deployments.
   `Retire()` makes that permanent.
 - The counter never goes down.
 
-It cannot tell when an older copy of its state file is put back, for example from a backup or a disk
-snapshot, or when a copy is used on a second device. Never back up, restore or copy the state file: back
-up the secret key only. `Open()` on a missing state file signs only statelessly, and never creates one. It
-also cannot catch two names for one state file, such as a hard link or a bind mount, which get two locks.
+It cannot tell when an older copy of its state file is put back, for example from a backup, a disk or
+virtual machine snapshot, or a cloud sync folder, or when a copy is used on a second device. Never back up,
+restore or copy the state file: back up the secret key only. `Open()` on a missing state file signs only
+statelessly, and never creates one. It also cannot catch two names for one state file, such as a hard link
+or a bind mount, which get two locks. On a file system that ignores letter case (the default on macOS and
+Windows), two spellings of one name, such as "State" and "state", can give two signers in one process.
 
 The rule it does not keep is the storage rule. The draft asks for "durable, persistent, rollback-resistant
 storage which is protected against unauthorized modification", such as a secure element or a TPM. It says

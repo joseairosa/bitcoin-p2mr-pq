@@ -15,7 +15,8 @@ It tests these properties:
 """
 import re
 
-from test_framework.util import assert_equal, p2p_port
+from test_framework.address import ADDRESS_BCRT1_UNSPENDABLE
+from test_framework.util import assert_equal, assert_raises_rpc_error, p2p_port
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.wallet import MiniWallet
 
@@ -59,6 +60,11 @@ class SwiftSyncTest(BitcoinTestFramework):
         self.log.info("Starting a pruned node with a hints file and performing IBD")
         self.start_node(1, extra_args=["-prune=1", f"-utxohints={hints_path}"])
         assert_equal(sync_node.getblockcount(), 0)
+        # A block template check connects the block to a copy of the coins, but SwiftSync's hints and
+        # aggregate are the node's own. So before the hints height the node checks no template, and the
+        # sync below still ends with a balanced aggregate.
+        assert_raises_rpc_error(-1, "SwiftSync: the node cannot check a block template before the hints height",
+                                sync_node.generateblock, ADDRESS_BCRT1_UNSPENDABLE, [])
         # SwiftSync reads no spent coins below the hints height, so the input prefetcher must not
         # fetch them: a fetch queue left unconsumed logs this warning (a debug build stops).
         # SwiftSync's own success line is the control that this is the right log.

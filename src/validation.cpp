@@ -2371,6 +2371,12 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
     }
 
     const bool swiftsync_active = m_swiftsync_ctx.IsPossible();
+    // A block template check (TestBlockValidity) connects the block to a copy of the coins. But
+    // SwiftSync's hints and aggregate belong to the blocks this node connects, and the node has only
+    // some of the coins until the hints height. So it checks no template until then.
+    if (swiftsync_active && fJustCheck) {
+        return state.Error("SwiftSync: the node cannot check a block template before the hints height");
+    }
     const char* script_check_reason;
     if (m_chainman.AssumedValidBlock().IsNull()) {
         script_check_reason = "assumevalid=0 (always verify)";
@@ -2567,12 +2573,9 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
             mismatch = strprintf("%u hints for %u outputs", hints->Size(), num_outputs);
         }
         if (!hints || !mismatch.empty()) {
-            const std::string message{strprintf("SwiftSync: the hints file does not match block %s at height %d (%s)",
-                                                block_hash.ToString(), pindex->nHeight, mismatch)};
-            // A block template check is not evidence that the file is bad.
-            if (fJustCheck) return state.Error(message);
-            LogError("%s", message);
-            return FatalError(m_chainman.GetNotifications(), state, _("UTXO set check failed indicating a corrupt file. Restart with -reindex to recover."));
+            LogError("SwiftSync: the hints file does not match block %s at height %d (%s)",
+                     block_hash.ToString(), pindex->nHeight, mismatch);
+            return FatalError(m_chainman.GetNotifications(), state, _("UTXO set check failed indicating a corrupt file. Restart with -reindex, without -utxohints or with a hints file made for this chain."));
         }
     }
     for (unsigned int i = 0; i < block.vtx.size(); i++)
@@ -2664,7 +2667,7 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         if (m_swiftsync_ctx.m_aggregate.IsBalanced()) {
             LogInfo("SwiftSync IBD succeeded.");
         } else {
-            return FatalError(m_chainman.GetNotifications(), state, _("UTXO set check failed indicating a corrupt file. Restart with -reindex to recover."));
+            return FatalError(m_chainman.GetNotifications(), state, _("UTXO set check failed indicating a corrupt file. Restart with -reindex, without -utxohints or with a hints file made for this chain."));
         }
     }
     const auto time_3{SteadyClock::now()};

@@ -432,6 +432,12 @@ gives its own run.
 | The devnet (section 8.4), with stock v32.1 as node 3 | passed |
 | Total | 160 passed, 0 failed |
 
+The later commit changed comments and one error message in the stateful signer, and the docs. It changed no
+behaviour. Its own run, on 4 Dec 2026, took 5 minutes. It checked that the files on the test machine match
+that commit's tree (`83559d0a`), whose `src` folder is tree `c974d97b`. The same lints passed. The build
+passed, with 14 warnings, all inside the same Boost header. `shrincs_signer_tests` is the only test that
+reaches the changed code: its 16 test cases and 783 assertions passed.
+
 ### 8.2 Existing behaviour is unchanged
 
 - **The existing tests pass.** All 143 unit suites pass, including `script_tests`, `transaction_tests`,
@@ -713,8 +719,9 @@ load from 1.9 to 26.7.
 - This sync ends at the hints height, so the fixed build never starts the prefetcher, and its two rows do
   the same work. Their runs overlap, apart from the 254 s run. During that run other jobs raised the box's
   load from 17 to 27.
-- These runs had the first two changes. The later ones add a count of each block's outputs, checks that
-  run only for block templates and at start-up, and the record of the hints height. They were not timed.
+- These runs had the first two changes, the second in an earlier form that looked at the block's parent
+  and at block 1. The later ones add a count of each block's outputs, checks that run only for block
+  templates and at start-up, and the record of the hints height. They were not timed.
 - **A stop during SwiftSync.** A review found by reading the code that a node stopped below the hints
   height could not finish its sync. Its coins on disk hold only the outputs that are still unspent at the
   hints height, and after a restart SwiftSync is off. A probe on the earlier code showed it: a node stopped

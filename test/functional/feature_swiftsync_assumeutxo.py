@@ -13,8 +13,6 @@ The chain is feature_assumeutxo.py's, so regtest's assumeutxo data knows its sna
 - The node then completes SwiftSync, with the same coins as the full node
 - After SwiftSync, the node answers loadtxoutset with v32.1's own checks
 """
-import shutil
-
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal, assert_raises_rpc_error
 from test_framework.wallet import MiniWallet
@@ -78,7 +76,7 @@ class SwiftSyncAssumeutxoTest(BitcoinTestFramework):
 
         self.log.info(f"Starting a SwiftSync node from genesis, with hints for height {HINTS_HEIGHT}")
         # The node's data directory holds a copy of the cached chain, and SwiftSync runs only from genesis.
-        shutil.rmtree(swiftsync_node.chain_path)
+        self.cleanup_folder(swiftsync_node.chain_path)
         self.start_node(1, extra_args=["-prune=1", f"-utxohints={hints_path}"])
         # loadtxoutset needs the header of the snapshot's base block. The blocks go in one at a time, so SwiftSync
         # stops at a known height.

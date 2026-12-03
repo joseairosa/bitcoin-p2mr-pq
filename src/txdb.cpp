@@ -138,6 +138,12 @@ void CCoinsViewDB::WriteSwiftSyncHeight(uint32_t height)
     m_db->Write(DB_SWIFTSYNC_HEIGHT, height, /*fSync=*/true);
 }
 
+void CCoinsViewDB::EraseSwiftSyncHeight()
+{
+    // Synced, so that no restart can find a record that this run has already dropped.
+    m_db->Erase(DB_SWIFTSYNC_HEIGHT, /*fSync=*/true);
+}
+
 std::vector<uint256> CCoinsViewDB::GetHeadBlocks() const {
     std::vector<uint256> vhashHeadBlocks;
     if (!m_db->Read(DB_HEAD_BLOCKS, vhashHeadBlocks)) {

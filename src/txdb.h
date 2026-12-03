@@ -56,8 +56,12 @@ public:
     //! that height, such a database holds only the coins that are still unspent at that height.
     std::optional<uint32_t> GetSwiftSyncHeight() const;
     //! Records that a SwiftSync run with this hints height builds this database. Call it before the run
-    //! writes any coin: it reaches the disk at once. The record stays until the database is wiped.
+    //! writes any coin: it reaches the disk at once. The record stays until the database is wiped, or
+    //! until EraseSwiftSyncHeight().
     void WriteSwiftSyncHeight(uint32_t height);
+    //! Erases that record. Call it when a run without SwiftSync starts at genesis, which stores every coin.
+    //! It reaches the disk at once.
+    void EraseSwiftSyncHeight();
     //! Get a cursor to iterate over the whole state.
     std::unique_ptr<CCoinsViewCursor> Cursor() const;
 

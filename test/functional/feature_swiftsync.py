@@ -14,6 +14,9 @@ It tests these properties:
   can recover with a `-reindex`
 - A node stopped below the hints height refuses to start, with or without the hints file, and a `-reindex`
   runs SwiftSync again from genesis
+- A node does not load a snapshot (`loadtxoutset`) while SwiftSync runs, and only then
+- A node that crashed before its first flush of the coins, and starts again without the hints file, drops
+  the record of the SwiftSync run, so a later restart below the hints height is not refused
 """
 import re
 
@@ -31,17 +34,18 @@ BAD_FILE = "bad.hints"
 
 class SwiftSyncTest(BitcoinTestFramework):
     def set_test_params(self):
-        self.num_nodes = 4
+        self.num_nodes = 5
         self.setup_clean_chain = True
 
     def setup_network(self):
-        self.add_nodes(4)
+        self.add_nodes(5)
 
     def run_test(self):
         full_node = self.nodes[0]
         sync_node = self.nodes[1]
         fail_node = self.nodes[2]
         stop_node = self.nodes[3]
+        crash_node = self.nodes[4]
         self.start_node(0)
         mini_wallet = MiniWallet(full_node)
         ## Coinbase outputs are treated differently by the SwiftSync protocol as their inputs are ignored.
@@ -134,6 +138,14 @@ class SwiftSyncTest(BitcoinTestFramework):
         for height in range(1, stop_height + 1):
             stop_node.submitblock(full_node.getblock(full_node.getblockhash(height), 0))
         assert_equal(stop_node.getblockcount(), stop_height)
+        self.log.info("Refusing a snapshot while SwiftSync runs")
+        # The snapshot would make this chainstate check it in the background, with only the coins that are still
+        # unspent at the hints height, so the check would call a good snapshot invalid. The refusal comes before
+        # any check of the snapshot itself, so a snapshot of the full node's tip shows it.
+        snapshot_path = full_node.dumptxoutset(str(full_node.datadir_path / "swiftsync.snapshot"), "latest")["path"]
+        assert_raises_rpc_error(-32603, f"Unable to load UTXO snapshot: Cannot load a snapshot while SwiftSync is running. Load it after the node reaches the hints height {hints_height}",
+                                stop_node.loadtxoutset, snapshot_path)
+        assert_equal(stop_node.getblockcount(), stop_height)
         self.stop_node(3)
         # A load failure that a reindex can fix prints its message without "Error: ", then asks for the reindex.
         refusal = f"SwiftSync stopped at height {stop_height}, before its hints height {hints_height}, so the coins database is incomplete. Please restart with -reindex"
@@ -148,6 +160,24 @@ class SwiftSyncTest(BitcoinTestFramework):
             self.sync_blocks([full_node, stop_node])
         assert_equal(full_node.getbestblockhash(), stop_node.getbestblockhash())
         self.log.info("Reindexed node synced successfully")
+        # SwiftSync is complete, so the refusal is gone: v32.1's own check of the snapshot answers.
+        assert_raises_rpc_error(-32603, "assumeutxo block hash in snapshot metadata not recognized", stop_node.loadtxoutset, snapshot_path)
+
+        self.log.info("A crash before the first flush of the coins: a restart without the hints file drops the record")
+        # The record reaches the disk at genesis, and the coins only at the first flush. After a crash between the
+        # two, the coins database is empty again. A start without the hints file then stores every coin, so it must
+        # drop the old record, or a later restart below the old hints height would be refused.
+        self.start_node(4, extra_args=["-prune=1", f"-utxohints={hints_path}"])
+        self.wait_until(lambda: crash_node.getblockcount() == 0)
+        crash_node.kill_process()
+        self.start_node(4, extra_args=["-prune=1"])
+        crash_height = 20
+        for height in range(1, crash_height + 1):
+            crash_node.submitblock(full_node.getblock(full_node.getblockhash(height), 0))
+        assert_equal(crash_node.getblockcount(), crash_height)
+        self.restart_node(4, extra_args=["-prune=1"])
+        assert_equal(crash_node.getblockcount(), crash_height)
+        self.log.info("Restarted the crashed node below the hints height")
 
 if __name__ == '__main__':
     SwiftSyncTest(__file__).main()

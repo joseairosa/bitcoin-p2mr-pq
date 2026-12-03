@@ -2368,7 +2368,13 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         if (!fJustCheck) {
             // A SwiftSync coins database can only go on once its tip reaches the hints height (see
             // CompleteChainstateInitialization). Record the run before any of its coins reach the disk.
-            if (m_swiftsync_ctx.IsPossible()) CoinsDB().WriteSwiftSyncHeight(m_swiftsync_ctx.StopHeight());
+            // Without SwiftSync, this run stores every coin. So erase a record that an earlier run left
+            // when it stopped before its first flush of the coins: the database is empty again.
+            if (m_swiftsync_ctx.IsPossible()) {
+                CoinsDB().WriteSwiftSyncHeight(m_swiftsync_ctx.StopHeight());
+            } else if (CoinsDB().GetSwiftSyncHeight()) {
+                CoinsDB().EraseSwiftSyncHeight();
+            }
             view.SetBestBlock(pindex->GetBlockHash());
         }
         return true;
@@ -5714,6 +5720,13 @@ util::Result<CBlockIndex*> ChainstateManager::ActivateSnapshot(
 
         if (this->CurrentChainstate().m_from_snapshot_blockhash) {
             return util::Error{Untranslated("Can't activate a snapshot-based chainstate more than once")};
+        }
+        // Below its hints height, SwiftSync stores only the coins that are still unspent at that height. A
+        // snapshot would turn this chainstate into the one that checks the snapshot in the background, and
+        // its coins could never match the snapshot's: the node would call a good snapshot invalid.
+        if (auto& swiftsync{this->CurrentChainstate().m_swiftsync_ctx}; swiftsync.IsPossible()) {
+            return util::Error{Untranslated(strprintf("Cannot load a snapshot while SwiftSync is running. Load it after the node reaches the hints height %u",
+                                                      swiftsync.StopHeight()))};
         }
         if (!GetParams().AssumeutxoForBlockhash(base_blockhash).has_value()) {
             auto available_heights = GetParams().GetAvailableSnapshotHeights();

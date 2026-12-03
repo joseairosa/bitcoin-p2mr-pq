@@ -29,7 +29,7 @@ The original Bitcoin Core README follows [at the end](#bitcoin-core-integrations
   each with its own soft fork.
 - **Same chain.** No new coin, network or blockchain. Nodes that do not upgrade keep following the same
   chain. A four-node devnet test runs stock v32.1 next to upgraded nodes to show it.
-- **Proof.** On the final code, 142 of 142 unit test suites, 15 of 15 functional test runs and the devnet
+- **Proof.** On the final code, 143 of 143 unit test suites, 15 of 15 functional test runs and the devnet
   passed, and 4 fuzz targets ran without a crash. All 11 speed benchmarks of today's checks are within 1.6%
   of v32.1.
 - **Security.** The review found no bug in the new consensus code that lets anyone steal, crash a node or
@@ -414,11 +414,25 @@ Activation on mainnet would need what Taproot needed: a BIP, review, and adoptio
 
 ### 8.1 Results of the full test run
 
-The next commit adds the results of the full test run on this code. That commit changes only this section.
+The run on 4 Dec 2026 took 3 minutes. Before any step, it checked that the files on the test machine
+match the tested tree (`5005e2cb`). The commit after the tested one changes only this README, to add
+these results.
+
+| Check | Result |
+|---|---|
+| Build (Release, GCC 16.2.1) | 0 warnings in the one file this run compiled. The full build before it gave 14, all inside one Boost header from the depends tree |
+| Unit test suites (`ctest`): all of Bitcoin Core's plus the new ones | 143 of 143 passed |
+| New unit suites: `p2mr_pq_tests`, `p2mr_pq_tests_activation`, `shrincs_tests`, `shrincs_signer_tests` | 43 test cases and 58,148 assertions, all passed |
+| Control: the signer with two old behaviours put back. A key with no state file got a new state at counter 0, and the counter could rise without a state | The new signer tests failed, 15 checks in 4 cases, as they must. With the real file back, they passed |
+| Fuzzing with libFuzzer, AddressSanitizer and UndefinedBehaviorSanitizer, 60 s per target | `tapscript_pq_eval` 822,746 runs, `p2mr_script_path` 975,619, `shrincs_verify` 438,217, `shrincs_mutate` 219,099, with no crash |
+| The C++ SHRINCS code against the reference Python code (section 8.3), 60 s | 60,109 cases, 0 disagreements |
+| Functional tests | 15 of 15 runs passed (13 tests, two of them over both P2P transports) |
+| The devnet (section 8.4), with stock v32.1 as node 3 | passed |
+| Total | 160 passed, 0 failed |
 
 ### 8.2 Existing behaviour is unchanged
 
-- **The existing tests pass.** All 142 unit suites pass, including `script_tests`, `transaction_tests`,
+- **The existing tests pass.** All 143 unit suites pass, including `script_tests`, `transaction_tests`,
   `sighash_tests`, `txvalidationcache_tests` and `miniscript_tests`. So do these existing functional
   tests: `feature_block`, `feature_taproot`, `p2p_segwit`, `feature_cltv`, `feature_dersig`,
   `feature_csv_activation`, `mempool_accept`, `mempool_accept_wtxid`, `mempool_dust`, `rpc_blockchain`,

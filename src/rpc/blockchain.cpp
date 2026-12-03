@@ -3665,7 +3665,7 @@ static RPCMethod generatetxohints()
     const auto tip_height{end_index->nHeight};
     LogDebug(BCLog::RPC, "Active chain best tip %d", tip_height);
     swiftsync::HintsfileWriter writer{swiftsync::HintsfileWriter(afile, tip_height)};
-    CBlockIndex* curr{active_chain.Next(*Assert(active_chain.Genesis()))};
+    CBlockIndex* curr{active_chain.Next(*CHECK_NONFATAL(active_chain.Genesis()))};
     while (curr) {
         auto height{curr->nHeight};
         if (height % 10000 == 0) {

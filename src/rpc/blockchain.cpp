@@ -3592,16 +3592,16 @@ static RPCMethod loadtxoutset()
     };
 }
 
-static RPCHelpMan generatetxohints()
+static RPCMethod generatetxohints()
 {
-    return RPCHelpMan{
+    return RPCMethod{
         "generatetxohints",
         "Build a file of hints for the state of the UTXO set at a particular height.\n"
         "The purpose of said hints is to allow clients performing initial block download\n"
         "to omit unnecessary disk I/O and CPU usage.\n"
         "The hint file is constructed by reading in blocks sequentially and determining what outputs\n"
-        "will remain in the UTXO set. Network activity will be suspended during this process, and the\n"
-        "hint file may take a few hours to build."
+        "will remain in the UTXO set. The node holds cs_main while it writes the file, which\n"
+        "may take a few hours.\n"
         "Make sure to use no RPC timeout (bitcoin-cli -rpcclienttimeout=0)",
         {
             {"path",
@@ -3611,7 +3611,7 @@ static RPCHelpMan generatetxohints()
             {"rollback",
                 RPCArg::Type::NUM,
                 RPCArg::Optional::OMITTED,
-                "The block hash or height to build the hint file up to. If none is provided, the file will be built from the current block tip.",
+                "Not supported in this v32.1 port, which always builds the hint file at the current block tip.",
                 RPCArgOptions{
                     .skip_type_check = true,
                     .type_str = {"", "string or numeric"},}},
@@ -3627,12 +3627,18 @@ static RPCHelpMan generatetxohints()
         RPCExamples{
             HelpExampleCli("--rpcclienttimeout=0 generatetxohints", "signet.hints 270000"),
         },
-        [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
+        [&](const RPCMethod& self, const JSONRPCRequest& request) -> UniValue
 {
     const auto start{SteadyClock::now()};
     NodeContext& node{EnsureAnyNodeContext(request.context)};
     if (node.chainman->m_blockman.IsPruneMode()) {
         throw JSONRPCError(RPC_MISC_ERROR, "Creating a hint file in pruned mode is not possible.");
+    }
+    // v32.1 port: v32.1 has no NetworkDisable or TemporaryRollback helpers (its dumptxoutset rolls back
+    // through a temporary database instead), so this port builds hints at the active tip only. The tip
+    // cannot move while the file is written, because the code below holds cs_main throughout.
+    if (!request.params[1].isNull()) {
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "rollback is not supported in this v32.1 port: build the hints at the tip");
     }
     const ArgsManager& args{EnsureAnyArgsman(request.context)};
     const fs::path path = fsbridge::AbsPathJoin(args.GetDataDirNet(), fs::u8path(self.Arg<std::string_view>("path")));
@@ -3649,14 +3655,6 @@ static RPCHelpMan generatetxohints()
         throw JSONRPCError(
             RPC_INVALID_PARAMETER,
             "Couldn't open file " + temppath.utf8string() + " for writing.");
-    }
-    CConnman& connman{EnsureConnman(node)};
-    NetworkDisable disable_net{NetworkDisable(connman)};
-    std::optional<TemporaryRollback> rollback;
-    if (!request.params[1].isNull()) {
-        const CBlockIndex* invalidate_index = ParseHashOrHeight(request.params[1], *node.chainman);
-        invalidate_index = WITH_LOCK(::cs_main, return node.chainman->ActiveChain().Next(invalidate_index));
-        rollback.emplace(*node.chainman, *invalidate_index);
     }
     node.rpc_interruption_point();
     LOCK(node.chainman->GetMutex());

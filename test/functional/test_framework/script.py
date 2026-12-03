@@ -35,6 +35,9 @@ SEQUENCE_LOCKTIME_GRANULARITY = 9 # this is a bit-shift
 SEQUENCE_LOCKTIME_MASK = 0x0000ffff
 
 LEAF_VERSION_TAPSCRIPT = 0xc0
+LEAF_VERSION_TAPSCRIPT_PQ = 0xc2  # tapscript with algorithm-flagged keys (doc/p2mr-pq.md)
+PQ_ALGO_SHRINCS = 0x01  # leaf version 0xc2 key flag: 48-byte SHRINCS key
+PQ_ALGO_BIP340 = 0x02  # leaf version 0xc2 key flag: 32-byte BIP340 key
 
 def hash160(s):
     return ripemd160(sha256(s))
@@ -814,7 +817,9 @@ def BIP341_sha_sequences(txTo):
 def BIP341_sha_outputs(txTo):
     return sha256(b"".join(o.serialize() for o in txTo.vout))
 
-def TaprootSignatureMsg(txTo, spent_utxos, hash_type, input_index=0, *, scriptpath=False, leaf_script=None, codeseparator_pos=-1, annex=None, leaf_ver=LEAF_VERSION_TAPSCRIPT):
+def TaprootSignatureMsg(txTo, spent_utxos, hash_type, input_index=0, *, scriptpath=False, leaf_script=None, codeseparator_pos=-1, annex=None, leaf_ver=LEAF_VERSION_TAPSCRIPT, key_ver=0):
+    """BIP 341/342 signature message. key_ver is BIP 342's key_version: 0 in leaf version
+    0xc0, and the key's algorithm flag in leaf version 0xc2."""
     assert_equal(len(txTo.vin), len(spent_utxos))
     assert input_index < len(txTo.vin)
     out_type = SIGHASH_ALL if hash_type == 0 else hash_type & 3
@@ -852,7 +857,7 @@ def TaprootSignatureMsg(txTo, spent_utxos, hash_type, input_index=0, *, scriptpa
             ss += bytes(0 for _ in range(32))
     if scriptpath:
         ss += TaggedHash("TapLeaf", bytes([leaf_ver]) + ser_string(leaf_script))
-        ss += bytes([0])
+        ss += bytes([key_ver])
         ss += codeseparator_pos.to_bytes(4, "little", signed=False)
     assert_equal(len(ss), 175 - (in_type == SIGHASH_ANYONECANPAY) * 49 - (out_type != SIGHASH_ALL and out_type != SIGHASH_SINGLE) * 32 + (annex is not None) * 32 + scriptpath * 37)
     return ss
@@ -939,6 +944,28 @@ def taproot_construct(pubkey, scripts=None, treat_internal_as_infinity=False):
         tweaked, negated = tweak_add_pubkey(pubkey, tweak)
     leaves = dict((name, TaprootLeafInfo(script, version, merklebranch, leaf)) for name, version, script, merklebranch, leaf in ret)
     return TaprootInfo(CScript([OP_1, tweaked]), pubkey, negated + 0, tweak, leaves, h, tweaked)
+
+# A P2MRInfo object has the following fields:
+# - scriptPubKey: the scriptPubKey (witness v2 CScript)
+# - leaves: a dict of name -> TaprootLeafInfo objects for all known leaves
+# - merkle_root: the script tree's Merkle root (32 bytes)
+P2MRInfo = namedtuple("P2MRInfo", "scriptPubKey,leaves,merkle_root")
+
+def p2mr_construct(scripts):
+    """Construct a BIP 360 P2MR output: a Taproot script tree with no key path.
+
+    scripts: as for taproot_construct. A tree of one leaf puts that leaf at depth zero.
+
+    Returns: a P2MRInfo object
+    """
+    ret, h = taproot_tree_helper(scripts)
+    assert_equal(len(h), 32)
+    leaves = dict((name, TaprootLeafInfo(script, version, merklebranch, leaf)) for name, version, script, merklebranch, leaf in ret)
+    return P2MRInfo(CScript([OP_2, h]), leaves, h)
+
+def p2mr_control_block(leaf):
+    """BIP 360 control block: the leaf version with the low bit set, then the Merkle path."""
+    return bytes([leaf.version | 1]) + leaf.merklebranch
 
 def is_op_success(o):
     return o == 0x50 or o == 0x62 or o == 0x89 or o == 0x8a or o == 0x8d or o == 0x8e or (o >= 0x7e and o <= 0x81) or (o >= 0x83 and o <= 0x86) or (o >= 0x95 and o <= 0x99) or (o >= 0xbb and o <= 0xfe)

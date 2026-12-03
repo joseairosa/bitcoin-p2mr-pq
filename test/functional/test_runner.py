@@ -118,6 +118,8 @@ BASE_SCRIPTS = [
     'mempool_updatefromblock.py',
     'mempool_persist.py',
     # vv Tests less than 60s vv
+    'feature_p2mr_pq.py',
+    'feature_p2mr_pq_devnet.py',
     'rpc_psbt.py',
     'wallet_fundrawtransaction.py',
     'wallet_bumpfee.py',

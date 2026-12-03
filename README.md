@@ -742,8 +742,8 @@ load from 1.9 to 26.7.
   tests the refusal, with and without `-utxohints`, and the reindex after it. `-reindex` reads the block
   files from `blk00000.dat` up to the first missing one. So once automatic pruning (`-prune=550` or more,
   as in the benchmark) has deleted the first block file, `-reindex` downloads the whole chain again. Bitcoin
-  Core's own messages say the same for pruned nodes. The start-up error also names `-reindex-chainstate`,
-  but prune mode refuses that option.
+  Core's messages about indexes on a pruned node say the same. The start-up error also names
+  `-reindex-chainstate`, but prune mode refuses that option.
 - **A snapshot during SwiftSync.** A review found by reading the code that `loadtxoutset` during a
   SwiftSync run made the node call a good snapshot invalid and stop. The snapshot becomes the node's main
   chainstate, and SwiftSync's chainstate checks it in the background. Below the hints height, SwiftSync
@@ -992,12 +992,17 @@ sixth point.
 | `test/functional/test_framework/shrincs.py` | The reference SHRINCS code, unchanged below its header, from commit `ab78e53e` |
 | `src/bench/shrincs.cpp`, `src/bench/p2mr_pq_worst_block.cpp` | Benchmarks, and the slowest blocks of signature checks |
 | `contrib/p2mr-pq/gen_shrincs_vectors.py` | Makes `src/test/data/shrincs_vectors.json` from the reference code |
-| `src/test/data/bip360_p2mr_construction.json`, `src/test/data/bip360_p2mr_pqc_construction.json`, `src/test/data/bip360_p2mr_spending.json` | BIP 360's construction and spend test vectors, byte for byte from `bip-0360/ref-impl/common/tests/data` in bitcoin/bips at commit `78255e0e` (BSD-3-Clause, as BIP 360). The two construction files are the same there as at `7f62087e`, where this project first took them |
+| `src/test/data/bip360_p2mr_construction.json`, `src/test/data/bip360_p2mr_pqc_construction.json`, `src/test/data/bip360_p2mr_spending.json`, `src/test/data/bip360_LICENSE` | BIP 360's construction and spend test vectors, byte for byte from `bip-0360/ref-impl/common/tests/data` in bitcoin/bips at commit `78255e0e`. They are under BIP 360's BSD-3-Clause license, whose text is in `bip360_LICENSE`. The two construction files are the same there as at `7f62087e`, where this project first took them |
 | `contrib/p2mr-pq/shrincs-diff/` | The differential test of the C++ SHRINCS code against the reference code |
 
 Every change sits on Bitcoin Core v32.1, commit `f0de87f040621468b956f01f526a43a010310501`, and
 `git diff f0de87f040` shows them all. The branch `swiftsync` holds the SwiftSync port of section 10, also on
 v32.1.
+
+Licenses: this project's own code is under the MIT license in [COPYING](COPYING), as Bitcoin Core is. The
+three BIP 360 test vector files are under BSD-3-Clause, with the license text in
+[src/test/data/bip360_LICENSE](src/test/data/bip360_LICENSE). The reference SHRINCS code in
+`test/functional/test_framework/shrincs.py` is "CC0-1.0 or MIT", and is used here under MIT.
 
 ## 14. Sources
 

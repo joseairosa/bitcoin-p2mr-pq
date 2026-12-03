@@ -4771,9 +4771,12 @@ VerifyDBResult CVerifyDB::VerifyDB(
                 }
             }
         }
-        // SwiftSync connects the blocks below its hints height without undo data, so they cannot
-        // be disconnected. Only go back as far as there is undo data.
-        if (nCheckLevel >= 3 && !(pindex->nStatus & BLOCK_HAVE_UNDO)) {
+        // SwiftSync connects every block from height 1 to its hints height without undo data, so
+        // they cannot be disconnected. Only go back as far as there is undo data. A block without
+        // undo data whose parent or the block at height 1 has undo data was not left so by
+        // SwiftSync: the check below goes on, and reports the lost undo data.
+        if (nCheckLevel >= 3 && !(pindex->nStatus & BLOCK_HAVE_UNDO) &&
+            !(pindex->pprev->nStatus & BLOCK_HAVE_UNDO) && !(chainstate.m_chain[1]->nStatus & BLOCK_HAVE_UNDO)) {
             LogInfo("Block verification stopping at height %d (no undo data). This could be due to SwiftSync.", pindex->nHeight);
             skipped_no_block_data = true;
             break;

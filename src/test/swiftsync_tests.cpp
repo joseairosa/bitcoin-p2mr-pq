@@ -1,12 +1,17 @@
 // Copyright (c) 2025-present The Bitcoin Core developers
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
+#include <chain.h>
 #include <primitives/transaction.h>
 #include <streams.h>
 #include <swiftsync.h>
 #include <test/util/setup_common.h>
+#include <util/check.h>
+#include <validation.h>
 #include <boost/test/unit_test.hpp>
+#include <cstdint>
 #include <cstdio>
+#include <vector>
 
 namespace {
 Txid txid_1{Txid{"bd0f71c1d5e50589063e134fad22053cdae5ab2320db5bf5e540198b0b5a4e69"}};
@@ -112,6 +117,43 @@ BOOST_AUTO_TEST_CASE(swiftsync_hintfile_test)
         afile << 0xFF;
         BOOST_CHECK_THROW(swiftsync::HintsfileReader{afile}, std::ios_base::failure);
     }
+}
+
+BOOST_FIXTURE_TEST_CASE(swiftsync_verifydb_undo_stop, TestChain100Setup)
+{
+    // SwiftSync leaves every block from height 1 to its hints height without undo data. The level 3
+    // block check stops at such a run of blocks, but must still report undo data lost on its own.
+    ChainstateManager& chainman{*Assert(m_node.chainman)};
+    Chainstate& chainstate{chainman.ActiveChainstate()};
+    // The check disconnects blocks from the coins on disk, so they must be at the tip.
+    chainstate.ForceFlushStateToDisk();
+    LOCK(::cs_main);
+    const int tip{chainstate.m_chain.Height()};
+    BOOST_REQUIRE_GE(tip, 20);
+    std::vector<uint32_t> saved;
+    for (int h{0}; h <= tip; ++h) saved.push_back(chainstate.m_chain[h]->nStatus);
+    // Runs the check on the whole chain, then puts every block's flags back.
+    const auto verify = [&]() EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+        const auto result{CVerifyDB{chainman.GetNotifications()}.VerifyDB(chainstate, chainman.GetConsensus(), chainstate.CoinsDB(), /*nCheckLevel=*/3, /*nCheckDepth=*/tip)};
+        for (int h{0}; h <= tip; ++h) chainstate.m_chain[h]->nStatus = saved[h];
+        return result;
+    };
+    // The block that loses its undo data, 10 blocks below the tip.
+    const int lost{tip - 10};
+    const auto drop_undo = [&](int height) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) { chainstate.m_chain[height]->nStatus &= ~BLOCK_HAVE_UNDO; };
+
+    // Control: every block has its undo data.
+    BOOST_CHECK(verify() == VerifyDBResult::SUCCESS);
+    // SwiftSync's shape: no undo data from height 1 up to that block. The check stops there.
+    for (int h{1}; h <= lost; ++h) drop_undo(h);
+    BOOST_CHECK(verify() == VerifyDBResult::SKIPPED_MISSING_BLOCKS);
+    // One block lost its undo flag, on a node that never used SwiftSync: that is corruption.
+    drop_undo(lost);
+    BOOST_CHECK(verify() == VerifyDBResult::CORRUPTED_BLOCK_DB);
+    // The same when height 1 has no undo data either, as after pruning: the parent still has it.
+    drop_undo(1);
+    drop_undo(lost);
+    BOOST_CHECK(verify() == VerifyDBResult::CORRUPTED_BLOCK_DB);
 }
 
 BOOST_AUTO_TEST_SUITE_END();

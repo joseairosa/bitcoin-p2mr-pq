@@ -268,10 +268,20 @@ FUZZ_TARGET(mocked_mr_descriptor_parse, .init = initialize_mocked_mr_descriptor_
     FlatSigningProvider signing_provider;
     std::string error;
     const auto desc = Parse(*descriptor, signing_provider, error);
-    // No error quotes an extended private key, or 16 of its characters in a row.
+    // No error quotes an extended private key, or 16 of its characters in a row. libFuzzer learns
+    // the keys' characters from comparisons such as the ones below, and copies them into other parts
+    // of the descriptor, which an error may quote as written. That text is not a key, so a window of
+    // a key counts only when the descriptor, with each key put in replaced by '$', does not hold it.
+    std::string without_keys{*descriptor};
+    for (const std::string& secret : secrets) {
+        for (size_t at{without_keys.find(secret)}; at != std::string::npos; at = without_keys.find(secret, at + 1)) {
+            without_keys.replace(at, secret.size(), "$");
+        }
+    }
     for (const std::string& secret : secrets) {
         for (size_t pos{0}; pos + 16 <= secret.size(); ++pos) {
-            assert(error.find(std::string_view{secret}.substr(pos, 16)) == std::string::npos);
+            const std::string_view window{std::string_view{secret}.substr(pos, 16)};
+            assert(error.find(window) == std::string::npos || without_keys.find(window) != std::string::npos);
         }
     }
     std::optional<bool> is_ranged;

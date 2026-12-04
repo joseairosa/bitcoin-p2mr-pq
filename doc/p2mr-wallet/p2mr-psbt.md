@@ -128,3 +128,16 @@ signer's data.
 `decodepsbt` shows the new input fields as `pq_script_path_sigs` and `pq_key_derivations`, and the new
 output field as `pq_key_derivations`. Each entry names its `algorithm` (`shrincs`) and its `pubkey`
 without the flag byte.
+
+`analyzepsbt` treats a P2MR input as it treats a Taproot input:
+
+- While signatures are missing, it names the updater as the next role, not the signer. Bitcoin Core lists
+  only ECDSA keys as missing signatures.
+- It sizes an unsigned input with a placeholder signature for each key: 64 bytes for a Schnorr key, and
+  5,777 bytes (a stateless signature) for a SHRINCS key. Neither has a sighash byte, so with a sighash
+  other than `SIGHASH_DEFAULT` the estimate is one byte short for each signature.
+- Once all signatures are in, it gives no size estimate. Its estimate pass checks the signatures again
+  without the spent outputs, which the BIP 341 signature message needs, and that check fails.
+
+The functional test checks all three for a SHRINCS key with `SIGHASH_DEFAULT`. It also checks the first
+and the last against a Taproot input.

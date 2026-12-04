@@ -990,6 +990,8 @@ sixth point.
 - **Draft wallet standards, no wallet.** The `mr()` descriptors, PSBT fields and SHRINCS derivation of
   section 2.6 are drafts written for this prototype, not BIPs. The node's descriptor and PSBT RPCs use them,
   and those RPCs sign SHRINCS statelessly only. No wallet RPC creates, tracks or spends P2MR outputs.
+  `analyzepsbt` reads a P2MR input as it reads a Taproot input. While signatures are missing, it names the
+  updater as the next role, not the signer. Once all signatures are in, it gives no size estimate.
 - **Prototype choices.** The 0xc2 design, the weights (210 and 1,100), the context string `bitcoin-tx` and
   `key_version` = algorithm flag are this prototype's choices. See "Deviations from the drafts" in
   [doc/p2mr-pq.md](doc/p2mr-pq.md).

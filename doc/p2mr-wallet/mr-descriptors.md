@@ -92,7 +92,8 @@ as `[d34db33f/360h/1h/0h]tspr.../0h/1h`.
 **Errors.** An error message must not quote an extended private key, because error messages end up in
 logs and support requests. That includes errors that quote part of the descriptor, such as an unknown
 function with its arguments, or a key with a typo before it. This repository's parser shows each `sprv` or
-`tspr` string in an error as `<SHRINCS private key>`.
+`tspr` string in an error as `<SHRINCS private key>`. It finds keys by that prefix, so a key whose prefix
+itself has a typo can still appear in an error.
 
 A descriptor checksum (BIP 380) covers the whole string, as usual.
 

@@ -56,6 +56,7 @@ from test_framework.segwit_addr import encode_segwit_address
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal, assert_greater_than, assert_raises_rpc_error
 from test_framework.wallet import MiniWallet
+from test_framework.wallet_util import generate_keypair
 
 P2MR_HEIGHT = 150
 PQSIG_HEIGHT = 160
@@ -456,7 +457,38 @@ class P2MRWalletRPCTest(BitcoinTestFramework):
         final_tx = tx_from_hex(final["hex"])
         assert_equal(witness_stack(final_tx)[0], sig)
         self.check_witness(vec, final_tx, [utxo.txout])
-        assert_equal(analysis["estimated_vsize"], self.node.decoderawtransaction(final["hex"])["vsize"])
+
+        self.log.info("analyzepsbt sizes an unsigned P2MR input with a stateless SHRINCS signature, the largest kind")
+        estimate = self.node.analyzepsbt(psbt)
+        # Bitcoin Core lists only ECDSA keys as missing signatures (CreateSig() in
+        # src/script/sign.cpp). So it names the updater as the next role for an input that lacks only
+        # Schnorr or SHRINCS signatures, in Taproot as in P2MR. The Taproot check is below.
+        assert_equal(estimate["next"], "updater")
+        assert_equal(estimate["fee"], Decimal(FEE) / COIN)
+        # The final witness with a stateless signature in place of the stateful one. Both leaves of
+        # this vector are pk() leaves of 51 bytes at depth 1, so either leaf gives this size.
+        weight = self.node.decoderawtransaction(final["hex"])["weight"]
+        weight += element_size(SHRINCS_STATELESS_SIG_SIZE) - element_size(len(sig))
+        assert_equal(estimate["estimated_vsize"], (weight + 3) // 4)
+        # Once the signature is in, Bitcoin Core v32.1 gives no size estimate. Its estimate pass
+        # checks the input again without the spent outputs, which a BIP 341 signature hash needs (the
+        # Schnorr and SHRINCS checks in src/script/interpreter.cpp), and then takes it as unsigned.
+        assert "estimated_vsize" not in analysis
+
+        self.log.info("A Taproot input gives the same analysis")
+        tr_wif, _ = generate_keypair(wif=True)
+        tr_private = descsum_create(f"tr({tr_wif})")
+        tr_public = self.node.getdescriptorinfo(tr_private)["descriptor"]
+        [tr_utxo] = self.fund([self.node.validateaddress(self.node.deriveaddresses(tr_public)[0])["scriptPubKey"]])
+        tr_psbt = self.node.utxoupdatepsbt(self.new_psbt(tr_utxo), [tr_public])
+        tr_estimate = self.node.analyzepsbt(tr_psbt)
+        assert_equal(tr_estimate["next"], "updater")
+        assert "estimated_vsize" in tr_estimate
+        tr_signed = self.node.descriptorprocesspsbt(psbt=tr_psbt, descriptors=[tr_private], finalize=False)
+        assert not tr_signed["complete"]
+        tr_analysis = self.node.analyzepsbt(tr_signed["psbt"])
+        assert_equal(tr_analysis["next"], "finalizer")
+        assert "estimated_vsize" not in tr_analysis
 
         self.log.info("Forged control blocks from an updater are never used")
         forged = PSBT.from_base64(signed)

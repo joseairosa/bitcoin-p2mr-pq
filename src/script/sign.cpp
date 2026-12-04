@@ -8,6 +8,7 @@
 #include <addresstype.h>
 #include <coins.h>
 #include <consensus/amount.h>
+#include <crypto/shrincs.h>
 #include <hash.h>
 #include <key.h>
 #include <musig.h>
@@ -22,6 +23,7 @@
 #include <script/solver.h>
 #include <script/verify_flags.h>
 #include <serialize.h>
+#include <span.h>
 #include <uint256.h>
 #include <util/check.h>
 #include <util/translation.h>
@@ -76,9 +78,11 @@ bool MutableTransactionSignatureCreator::CreateSig(const SigningProvider& provid
     return true;
 }
 
-std::optional<uint256> MutableTransactionSignatureCreator::ComputeSchnorrSignatureHash(const uint256* leaf_hash, SigVersion sigversion) const
+std::optional<uint256> MutableTransactionSignatureCreator::ComputeSchnorrSignatureHash(const uint256* leaf_hash, SigVersion sigversion, uint8_t key_version) const
 {
     assert(sigversion == SigVersion::TAPROOT || sigversion == SigVersion::TAPSCRIPT);
+    // Only leaf version 0xc2 script signatures have a key version other than 0.
+    if (sigversion == SigVersion::TAPROOT && key_version != 0) return std::nullopt;
 
     // BIP341/BIP342 signing needs lots of precomputed transaction data. While some
     // (non-SIGHASH_DEFAULT) sighash modes exist that can work with just some subset
@@ -94,10 +98,49 @@ std::optional<uint256> MutableTransactionSignatureCreator::ComputeSchnorrSignatu
         if (!leaf_hash) return std::nullopt; // BIP342 signing needs leaf hash.
         execdata.m_tapleaf_hash_init = true;
         execdata.m_tapleaf_hash = *leaf_hash;
+        // In leaf version 0xc2 the key version is the key's algorithm flag.
+        execdata.m_tapscript_pq = key_version != 0;
     }
     uint256 hash;
-    if (!SignatureHashSchnorr(hash, execdata, m_txto, nIn, m_options.sighash_type, sigversion, *m_txdata, MissingDataBehavior::FAIL)) return std::nullopt;
+    if (!SignatureHashSchnorr(hash, execdata, m_txto, nIn, m_options.sighash_type, sigversion, *m_txdata, MissingDataBehavior::FAIL, key_version)) return std::nullopt;
     return hash;
+}
+
+bool MutableTransactionSignatureCreator::CreatePQSig(const SigningProvider& provider, std::vector<unsigned char>& sig, std::span<const unsigned char> flagged_key, const uint256& leaf_hash) const
+{
+    if (flagged_key.empty()) return false;
+    const uint8_t flag{flagged_key[0]};
+    const auto key{flagged_key.subspan(1)};
+    if (flag == TAPSCRIPT_PQ_ALGO_BIP340) {
+        if (key.size() != WITNESS_V1_TAPROOT_SIZE) return false;
+        CKey seckey;
+        if (!provider.GetKeyByXOnly(XOnlyPubKey{key}, seckey)) return false;
+        const std::optional<uint256> hash{ComputeSchnorrSignatureHash(&leaf_hash, SigVersion::TAPSCRIPT, flag)};
+        if (!hash) return false;
+        sig.resize(64);
+        // Script path signatures use the untweaked key. Use uint256{} as aux_rnd, as CreateSchnorrSig() does.
+        if (!seckey.SignSchnorr(*hash, sig, /*merkle_root=*/nullptr, {})) return false;
+    } else if (flag == TAPSCRIPT_PQ_ALGO_SHRINCS) {
+        if (key.size() != shrincs::PUBKEY_SIZE) return false;
+        shrincs_hd::PubKey pubkey;
+        std::copy(key.begin(), key.end(), pubkey.begin());
+        CPrivKey seckey;
+        if (!provider.GetShrincsKey(pubkey, seckey) || seckey.size() != shrincs::SECKEY_SIZE) return false;
+        const std::span<const uint8_t, shrincs::SECKEY_SIZE> seckey_span{seckey.data(), shrincs::SECKEY_SIZE};
+        // Never sign for a key other than the one the secret key holds.
+        if (shrincs::PubKeyFromSecKey(seckey_span) != pubkey) return false;
+        const std::optional<uint256> hash{ComputeSchnorrSignatureHash(&leaf_hash, SigVersion::TAPSCRIPT, flag)};
+        if (!hash) return false;
+        // This signer keeps no state record, so it signs statelessly: a key derived again from its
+        // seed must never sign statefully (doc/p2mr-wallet/shrincs-derivation.md, "State after a
+        // restore"). The stateless signature is deterministic.
+        sig = shrincs::Sign(*hash, MakeUCharSpan(TAPSCRIPT_PQ_SHRINCS_CTX), seckey_span, /*state_ctr=*/std::nullopt);
+        if (sig.size() != shrincs::SL_SIGNATURE_SIZE) return false;
+    } else {
+        return false;
+    }
+    if (m_options.sighash_type) sig.push_back(m_options.sighash_type);
+    return true;
 }
 
 bool MutableTransactionSignatureCreator::CreateSchnorrSig(const SigningProvider& provider, std::vector<unsigned char>& sig, const XOnlyPubKey& pubkey, const uint256* leaf_hash, const uint256* merkle_root, SigVersion sigversion) const
@@ -635,6 +678,139 @@ static bool SignTaproot(const SigningProvider& provider, const BaseSignatureCrea
     return false;
 }
 
+/** Find or make the signature of one flagged key in a leaf version 0xc2 script, and record the
+ *  key's origin. BIP 340 keys use the Taproot maps, keyed by x-only key and leaf hash. */
+static std::optional<valtype> CreatePQScriptSig(const BaseSignatureCreator& creator, SignatureData& sigdata, const SigningProvider& provider, std::span<const unsigned char> flagged_key, const uint256& leaf_hash)
+{
+    const uint8_t flag{flagged_key[0]};
+    if (flag == TAPSCRIPT_PQ_ALGO_BIP340) {
+        const XOnlyPubKey xonly{flagged_key.subspan(1)};
+        KeyOriginInfo info;
+        if (provider.GetKeyOriginByXOnly(xonly, info)) {
+            auto it = sigdata.taproot_misc_pubkeys.find(xonly);
+            if (it == sigdata.taproot_misc_pubkeys.end()) {
+                sigdata.taproot_misc_pubkeys.emplace(xonly, std::make_pair(std::set<uint256>({leaf_hash}), info));
+            } else {
+                it->second.first.insert(leaf_hash);
+            }
+        }
+        const auto lookup_key{std::make_pair(xonly, leaf_hash)};
+        if (const auto it = sigdata.taproot_script_sigs.find(lookup_key); it != sigdata.taproot_script_sigs.end()) return it->second;
+        valtype sig;
+        if (!creator.CreatePQSig(provider, sig, flagged_key, leaf_hash)) return std::nullopt;
+        sigdata.taproot_script_sigs[lookup_key] = sig;
+        return sig;
+    }
+    assert(flag == TAPSCRIPT_PQ_ALGO_SHRINCS && flagged_key.size() == 1 + shrincs::PUBKEY_SIZE);
+    shrincs_hd::PubKey pubkey;
+    std::copy(flagged_key.begin() + 1, flagged_key.end(), pubkey.begin());
+    valtype key(flagged_key.begin(), flagged_key.end());
+    KeyOriginInfo info;
+    if (provider.GetShrincsKeyOrigin(pubkey, info)) {
+        auto it = sigdata.pq_misc_pubkeys.find(key);
+        if (it == sigdata.pq_misc_pubkeys.end()) {
+            sigdata.pq_misc_pubkeys.emplace(key, std::make_pair(std::set<uint256>({leaf_hash}), info));
+        } else {
+            it->second.first.insert(leaf_hash);
+        }
+    }
+    auto lookup_key{std::make_pair(std::move(key), leaf_hash)};
+    if (const auto it = sigdata.pq_script_sigs.find(lookup_key); it != sigdata.pq_script_sigs.end()) return it->second;
+    valtype sig;
+    if (!creator.CreatePQSig(provider, sig, flagged_key, leaf_hash)) return std::nullopt;
+    sigdata.pq_script_sigs[std::move(lookup_key)] = sig;
+    return sig;
+}
+
+/** Satisfy a leaf version 0xc2 script of an mr() descriptor leaf: pk() or (sorted)multi_a() over
+ *  flagged keys. result gets the witness items below the script. */
+static bool SignPQLeafScript(const SigningProvider& provider, const BaseSignatureCreator& creator, SignatureData& sigdata, const CScript& script, const uint256& leaf_hash, std::vector<valtype>& result)
+{
+    const std::optional<PQLeafMatch> match{MatchPQLeaf(script)};
+    if (!match) return false;
+    // Look up or make a signature for every key, so that a PSBT gets all the signatures this
+    // signer can give, as for CHECKMULTISIG.
+    std::vector<std::optional<valtype>> sigs;
+    sigs.reserve(match->keys.size());
+    for (const auto& flagged_key : match->keys) {
+        sigs.push_back(CreatePQScriptSig(creator, sigdata, provider, flagged_key, leaf_hash));
+    }
+    if (!match->multi) {
+        if (!sigs[0]) return false;
+        result = Vector(std::move(*sigs[0]));
+        return true;
+    }
+    // Use the threshold's smallest signatures (the lower key position on a tie). Every other
+    // key gets an empty signature, which multi_a counts as a failed check.
+    std::vector<size_t> have;
+    for (size_t i = 0; i < sigs.size(); ++i) {
+        if (sigs[i]) have.push_back(i);
+    }
+    if (have.size() < static_cast<size_t>(match->threshold)) return false;
+    std::stable_sort(have.begin(), have.end(), [&](size_t a, size_t b) { return sigs[a]->size() < sigs[b]->size(); });
+    std::vector<bool> use(sigs.size(), false);
+    for (int i = 0; i < match->threshold; ++i) use[have[i]] = true;
+    // The first key's signature is checked first, so it is the top item: push in reverse order.
+    result.clear();
+    for (size_t i = sigs.size(); i-- > 0;) {
+        result.push_back(use[i] ? *sigs[i] : valtype{});
+    }
+    return true;
+}
+
+/** Sign a BIP 360 P2MR output: a script path spend of the leaf with the smallest witness that
+ *  this signer can satisfy. P2MR has no key path. */
+static bool SignP2MR(const SigningProvider& provider, const BaseSignatureCreator& creator, const uint256& merkle_root, SignatureData& sigdata, std::vector<valtype>& result)
+{
+    TaprootBuilder builder;
+    if (provider.GetP2MRBuilder(merkle_root, builder) && builder.IsComplete() && builder.HasScripts() && builder.GetMerkleRoot() == merkle_root) {
+        // Only the leaves and control blocks: P2MR has no internal key, and a PSBT must not carry
+        // a Taproot Merkle root for it, so tr_spenddata.internal_key and merkle_root stay unset.
+        TaprootSpendData spenddata{builder.GetP2MRSpendData()};
+        for (auto& [leaf, control_blocks] : spenddata.scripts) {
+            sigdata.tr_spenddata.scripts[leaf].merge(std::move(control_blocks));
+        }
+        sigdata.tr_builder = builder;
+    }
+
+    std::vector<valtype> smallest_result_stack;
+    for (const auto& [key, control_blocks] : sigdata.tr_spenddata.scripts) {
+        const auto& [script, leaf_ver] = key;
+        if (leaf_ver != TAPROOT_LEAF_TAPSCRIPT && leaf_ver != TAPROOT_LEAF_TAPSCRIPT_PQ) continue;
+        const uint256 leaf_hash{ComputeTapleafHash(leaf_ver, script)};
+        // The shortest control block that commits this leaf to the output. Control blocks from a
+        // PSBT are not trusted: a wrong one would only make a witness that fails. Depth-0 leaves
+        // (1-byte control blocks) are never signed: BIP 360 does not run their script.
+        const valtype* control{nullptr};
+        for (const auto& cb : control_blocks) {
+            if (cb.size() < P2MR_CONTROL_BASE_SIZE + TAPROOT_CONTROL_NODE_SIZE || cb.size() > P2MR_CONTROL_MAX_SIZE) continue;
+            if ((cb.size() - P2MR_CONTROL_BASE_SIZE) % TAPROOT_CONTROL_NODE_SIZE != 0) continue;
+            if ((cb[0] & 1) != 1 || (cb[0] & TAPROOT_LEAF_MASK) != leaf_ver) continue;
+            if (ComputeP2MRMerkleRoot(cb, leaf_hash) != merkle_root) continue;
+            control = &cb;
+            break;
+        }
+        if (!control) continue;
+        std::vector<valtype> result_stack;
+        bool signed_leaf{false};
+        if (leaf_ver == TAPROOT_LEAF_TAPSCRIPT) {
+            // A BIP 342 leaf signs exactly as in Taproot (key version 0).
+            signed_leaf = SignTaprootScript(provider, creator, sigdata, leaf_ver, script, result_stack);
+        } else {
+            signed_leaf = SignPQLeafScript(provider, creator, sigdata, CScript(script.begin(), script.end()), leaf_hash, result_stack);
+        }
+        if (!signed_leaf) continue;
+        result_stack.emplace_back(script.begin(), script.end());
+        result_stack.push_back(*control);
+        if (smallest_result_stack.empty() || GetSerializeSize(result_stack) < GetSerializeSize(smallest_result_stack)) {
+            smallest_result_stack = std::move(result_stack);
+        }
+    }
+    if (smallest_result_stack.empty()) return false;
+    result = std::move(smallest_result_stack);
+    return true;
+}
+
 /**
  * Sign scriptPubKey using signature made with creator.
  * Signatures are returned in scriptSigRet (or returns false if scriptPubKey can't be signed),
@@ -752,6 +928,13 @@ bool ProduceSignature(const SigningProvider& provider, const BaseSignatureCreato
     bool P2SH = false;
     CScript subscript;
 
+    // BIP 360 P2MR is a native witness v2 output only. SignStep() does not sign witness versions
+    // it does not know, so a P2SH-wrapped witness v2 program is never signed.
+    const bool p2mr{whichType == TxoutType::WITNESS_UNKNOWN && fromPubKey.IsPayToMerkleRoot()};
+    if (p2mr) {
+        solved = SignP2MR(provider, creator, uint256{std::span<const unsigned char>{fromPubKey.data() + 2, WITNESS_V2_P2MR_SIZE}}, sigdata, result);
+    }
+
     if (solved && whichType == TxoutType::SCRIPTHASH)
     {
         // Solver returns the subscript that needs to be evaluated;
@@ -796,6 +979,12 @@ bool ProduceSignature(const SigningProvider& provider, const BaseSignatureCreato
         sigdata.witness = true;
         result.clear();
     } else if (whichType == TxoutType::WITNESS_V1_TAPROOT && !P2SH) {
+        sigdata.witness = true;
+        if (solved) {
+            sigdata.scriptWitness.stack = std::move(result);
+        }
+        result.clear();
+    } else if (p2mr) {
         sigdata.witness = true;
         if (solved) {
             sigdata.scriptWitness.stack = std::move(result);
@@ -945,6 +1134,7 @@ public:
     DummySignatureChecker() = default;
     bool CheckECDSASignature(const std::vector<unsigned char>& sig, const std::vector<unsigned char>& vchPubKey, const CScript& scriptCode, SigVersion sigversion) const override { return sig.size() != 0; }
     bool CheckSchnorrSignature(std::span<const unsigned char> sig, std::span<const unsigned char> pubkey, SigVersion sigversion, ScriptExecutionData& execdata, ScriptError* serror) const override { return sig.size() != 0; }
+    bool CheckTapscriptPQSignature(uint8_t algorithm, std::span<const unsigned char> sig, std::span<const unsigned char> key, SigVersion sigversion, ScriptExecutionData& execdata, ScriptError* serror) const override { return sig.size() != 0; }
     bool CheckLockTime(const CScriptNum& nLockTime) const override { return true; }
     bool CheckSequence(const CScriptNum& nSequence) const override { return true; }
 };
@@ -995,6 +1185,21 @@ public:
     {
         sig.assign(64, '\000');
         return true;
+    }
+    bool CreatePQSig(const SigningProvider& provider, std::vector<unsigned char>& sig, std::span<const unsigned char> flagged_key, const uint256& leaf_hash) const override
+    {
+        if (flagged_key.empty()) return false;
+        if (flagged_key[0] == TAPSCRIPT_PQ_ALGO_BIP340) {
+            sig.assign(64, '\000');
+            return true;
+        }
+        if (flagged_key[0] == TAPSCRIPT_PQ_ALGO_SHRINCS) {
+            // The largest SHRINCS signature: stateless, whose first byte is 255.
+            sig.assign(shrincs::SL_SIGNATURE_SIZE, '\000');
+            sig[0] = shrincs::STATELESS_INDICATOR;
+            return true;
+        }
+        return false;
     }
 };
 

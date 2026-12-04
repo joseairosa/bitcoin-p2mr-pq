@@ -5,6 +5,7 @@
 
 #include <script/solver.h>
 
+#include <crypto/shrincs.h>
 #include <prevector.h>
 #include <pubkey.h>
 #include <script/interpreter.h>
@@ -136,6 +137,45 @@ std::optional<std::pair<int, std::vector<std::span<const unsigned char>>>> Match
 
     // Construct result.
     return std::pair{*threshold, std::move(keyspans)};
+}
+
+std::optional<PQLeafMatch> MatchPQLeaf(const CScript& script)
+{
+    PQLeafMatch ret;
+    auto it = script.begin();
+    // Read "<flag || key> OP_CHECKSIG" or "<flag || key> OP_CHECKSIGADD" items.
+    while (it != script.end()) {
+        const size_t push{*it};
+        const bool shrincs_key{push == 1 + shrincs::PUBKEY_SIZE};
+        if (push != 1 + shrincs::PUBKEY_SIZE && push != 1 + WITNESS_V1_TAPROOT_SIZE) break;
+        // The push, its data and the opcode after it.
+        if (static_cast<size_t>(script.end() - it) < 1 + push + 1) return {};
+        const uint8_t flag{*(it + 1)};
+        if (flag != (shrincs_key ? TAPSCRIPT_PQ_ALGO_SHRINCS : TAPSCRIPT_PQ_ALGO_BIP340)) return {};
+        ret.keys.emplace_back(&*(it + 1), push);
+        it += 1 + push;
+        if (*it != (ret.keys.size() == 1 ? OP_CHECKSIG : OP_CHECKSIGADD)) return {};
+        ++it;
+        if (ret.keys.size() > MAX_PUBKEYS_PER_MULTI_A) return {};
+    }
+    if (ret.keys.empty()) return {};
+    if (it == script.end()) {
+        // pk(K): one key and OP_CHECKSIG.
+        if (ret.keys.size() != 1) return {};
+        return ret;
+    }
+    // (sorted)multi_a(): the threshold, then OP_NUMEQUAL.
+    opcodetype opcode;
+    std::vector<unsigned char> data;
+    if (!script.GetOp(it, opcode, data)) return {};
+    if (it == script.end() || *it != OP_NUMEQUAL) return {};
+    ++it;
+    if (it != script.end()) return {};
+    auto threshold = GetScriptNumber(opcode, data, 1, (int)ret.keys.size());
+    if (!threshold) return {};
+    ret.multi = true;
+    ret.threshold = *threshold;
+    return ret;
 }
 
 TxoutType Solver(const CScript& scriptPubKey, std::vector<std::vector<unsigned char>>& vSolutionsRet)

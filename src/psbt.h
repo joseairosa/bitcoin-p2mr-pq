@@ -6,11 +6,13 @@
 #define BITCOIN_PSBT_H
 
 #include <common/types.h>
+#include <crypto/shrincs.h>
 #include <musig.h>
 #include <node/transaction.h>
 #include <policy/feerate.h>
 #include <primitives/transaction.h>
 #include <pubkey.h>
+#include <script/interpreter.h>
 #include <script/keyorigin.h>
 #include <script/sign.h>
 #include <script/signingprovider.h>
@@ -71,6 +73,9 @@ inline constexpr uint8_t PSBT_IN_TAP_MERKLE_ROOT = 0x18;
 inline constexpr uint8_t PSBT_IN_MUSIG2_PARTICIPANT_PUBKEYS = 0x1a;
 inline constexpr uint8_t PSBT_IN_MUSIG2_PUB_NONCE = 0x1b;
 inline constexpr uint8_t PSBT_IN_MUSIG2_PARTIAL_SIG = 0x1c;
+// Flagged keys of leaf version 0xc2 scripts (doc/p2mr-wallet/p2mr-psbt.md). Provisional numbers.
+inline constexpr uint8_t PSBT_IN_PQ_SCRIPT_SIG = 0x21;
+inline constexpr uint8_t PSBT_IN_PQ_KEY_DERIVATION = 0x22;
 inline constexpr uint8_t PSBT_IN_PROPRIETARY = 0xFC;
 
 // Output types
@@ -83,6 +88,7 @@ inline constexpr uint8_t PSBT_OUT_TAP_INTERNAL_KEY = 0x05;
 inline constexpr uint8_t PSBT_OUT_TAP_TREE = 0x06;
 inline constexpr uint8_t PSBT_OUT_TAP_BIP32_DERIVATION = 0x07;
 inline constexpr uint8_t PSBT_OUT_MUSIG2_PARTICIPANT_PUBKEYS = 0x08;
+inline constexpr uint8_t PSBT_OUT_PQ_KEY_DERIVATION = 0x0b; // provisional, see PSBT_IN_PQ_SCRIPT_SIG
 inline constexpr uint8_t PSBT_OUT_PROPRIETARY = 0xFC;
 
 // The separator is 0x00. Reading this in means that the unserializer can interpret it
@@ -277,6 +283,70 @@ static inline void ExpectedKeySize(const std::string& key_name, const std::vecto
     }
 }
 
+/** Sizes of the PQ fields' keys (type byte, flag, public key, and for signatures the leaf hash)
+ *  for flag 0x01 (SHRINCS), the one flag this version defines. */
+inline constexpr size_t PSBT_PQ_SCRIPT_SIG_KEY_SIZE{1 + 1 + shrincs::PUBKEY_SIZE + CSHA256::OUTPUT_SIZE};
+inline constexpr size_t PSBT_PQ_KEY_DERIVATION_KEY_SIZE{1 + 1 + shrincs::PUBKEY_SIZE};
+static_assert(PSBT_PQ_SCRIPT_SIG_KEY_SIZE == 82 && PSBT_PQ_KEY_DERIVATION_KEY_SIZE == 50);
+
+/** The algorithm flag of a PQ field's key, after checking its size for the flags this version
+ *  defines. Returns nullopt for a flag this version does not know: the caller keeps the entry
+ *  as an unknown field. */
+static inline std::optional<uint8_t> PQKeyFlag(const std::string& key_name, const std::vector<unsigned char>& key, uint64_t expected_size)
+{
+    if (key.size() < 2) ExpectedKeySize(key_name, key, expected_size);
+    const uint8_t flag{key[1]};
+    if (flag == TAPSCRIPT_PQ_ALGO_BIP340) {
+        throw std::ios_base::failure("PQ fields do not take BIP 340 keys");
+    }
+    if (flag != TAPSCRIPT_PQ_ALGO_SHRINCS) return std::nullopt;
+    ExpectedKeySize(key_name, key, expected_size);
+    return flag;
+}
+
+/** Check the value of a PSBT_IN_PQ_SCRIPT_SIG entry with flag 0x01: a SHRINCS signature of the
+ *  exact size its first byte implies, or that and a hashtype byte other than SIGHASH_DEFAULT. */
+static inline void CheckPQScriptSig(const std::vector<unsigned char>& sig)
+{
+    if (sig.empty()) throw std::ios_base::failure("Input PQ script signature has the wrong size");
+    const size_t size{shrincs::SignatureSizeForIndicator(sig[0])};
+    if (sig.size() == size) return;
+    if (sig.size() != size + 1) throw std::ios_base::failure("Input PQ script signature has the wrong size");
+    if (sig.back() == SIGHASH_DEFAULT) throw std::ios_base::failure("Input PQ script signature has a SIGHASH_DEFAULT hashtype byte");
+}
+
+/** Read the value of a PQ key derivation field: leaf hashes, then a key origin whose steps are
+ *  all hardened (SHRINCS keys have no unhardened derivation). */
+template<typename Stream>
+std::pair<std::set<uint256>, KeyOriginInfo> DeserializePQKeyDerivation(Stream& s, const std::string& context)
+{
+    std::set<uint256> leaf_hashes;
+    uint64_t value_len = ReadCompactSize(s);
+    size_t before_hashes = s.size();
+    s >> leaf_hashes;
+    size_t after_hashes = s.size();
+    size_t hashes_len = before_hashes - after_hashes;
+    if (hashes_len > value_len) {
+        throw std::ios_base::failure(context + " PQ key derivation has an invalid length");
+    }
+    KeyOriginInfo origin{DeserializeKeyOrigin(s, value_len - hashes_len)};
+    for (const uint32_t step : origin.path) {
+        if ((step & 0x80000000) == 0) throw std::ios_base::failure("PQ key derivation path must use hardened steps only");
+    }
+    return {std::move(leaf_hashes), std::move(origin)};
+}
+
+/** Write the value of a PQ key derivation field. */
+template<typename Stream>
+void SerializePQKeyDerivation(Stream& s, const std::set<uint256>& leaf_hashes, const KeyOriginInfo& origin)
+{
+    std::vector<unsigned char> value;
+    VectorWriter s_value{value, 0};
+    s_value << leaf_hashes;
+    SerializeKeyOrigin(s_value, origin);
+    s << value;
+}
+
 /** A structure for PSBTs which contain per-input information */
 class PSBTInput
 {
@@ -317,6 +387,10 @@ public:
     std::map<std::pair<CPubKey, uint256>, std::map<CPubKey, std::vector<uint8_t>>> m_musig2_pubnonces;
     // Key is the aggregate pubkey and the script leaf hash, value is a map of participant pubkey to partial_sig
     std::map<std::pair<CPubKey, uint256>, std::map<CPubKey, uint256>> m_musig2_partial_sigs;
+
+    // PQ fields of leaf version 0xc2 keys (flag 0x01, SHRINCS). Keys are the flag and the public key.
+    std::map<std::pair<std::vector<unsigned char>, uint256>, std::vector<unsigned char>> m_pq_script_sigs;
+    std::map<std::vector<unsigned char>, std::pair<std::set<uint256>, KeyOriginInfo>> m_pq_key_paths;
 
     std::map<std::vector<unsigned char>, std::vector<unsigned char>> unknown;
     std::set<PSBTProprietary> m_proprietary;
@@ -502,6 +576,19 @@ public:
                     }
                     SerializeToVector(s, psig);
                 }
+            }
+
+            // Write PQ script signatures
+            for (const auto& [key_leaf, sig] : m_pq_script_sigs) {
+                const auto& [flagged_key, leaf_hash] = key_leaf;
+                SerializeToVector(s, CompactSizeWriter(PSBT_IN_PQ_SCRIPT_SIG), std::span{flagged_key}, leaf_hash);
+                s << sig;
+            }
+
+            // Write PQ key derivations
+            for (const auto& [flagged_key, leaf_origin] : m_pq_key_paths) {
+                SerializeToVector(s, CompactSizeWriter(PSBT_IN_PQ_KEY_DERIVATION), std::span{flagged_key});
+                SerializePQKeyDerivation(s, leaf_origin.first, leaf_origin.second);
             }
         }
 
@@ -897,6 +984,33 @@ public:
                     m_musig2_partial_sigs[std::make_pair(agg_pub, leaf_hash)].emplace(part_pub, partial_sig);
                     break;
                 }
+                case PSBT_IN_PQ_SCRIPT_SIG:
+                {
+                    if (!PQKeyFlag("Input PQ Script Signature", key, PSBT_PQ_SCRIPT_SIG_KEY_SIZE)) {
+                        std::vector<unsigned char> val_bytes;
+                        s >> val_bytes;
+                        unknown.emplace(std::move(key), std::move(val_bytes));
+                        break;
+                    }
+                    std::vector<unsigned char> flagged_key(key.begin() + 1, key.begin() + 2 + shrincs::PUBKEY_SIZE);
+                    const uint256 leaf_hash{std::span{key}.subspan(2 + shrincs::PUBKEY_SIZE)};
+                    std::vector<unsigned char> sig;
+                    s >> sig;
+                    CheckPQScriptSig(sig);
+                    m_pq_script_sigs.emplace(std::make_pair(std::move(flagged_key), leaf_hash), std::move(sig));
+                    break;
+                }
+                case PSBT_IN_PQ_KEY_DERIVATION:
+                {
+                    if (!PQKeyFlag("Input PQ Key Derivation", key, PSBT_PQ_KEY_DERIVATION_KEY_SIZE)) {
+                        std::vector<unsigned char> val_bytes;
+                        s >> val_bytes;
+                        unknown.emplace(std::move(key), std::move(val_bytes));
+                        break;
+                    }
+                    m_pq_key_paths.emplace(std::vector<unsigned char>(key.begin() + 1, key.end()), DeserializePQKeyDerivation(s, "Input"));
+                    break;
+                }
                 case PSBT_IN_PROPRIETARY:
                 {
                     PSBTProprietary this_prop;
@@ -949,6 +1063,8 @@ public:
     std::vector<std::tuple<uint8_t, uint8_t, std::vector<unsigned char>>> m_tap_tree;
     std::map<XOnlyPubKey, std::pair<std::set<uint256>, KeyOriginInfo>> m_tap_bip32_paths;
     std::map<CPubKey, std::vector<CPubKey>> m_musig2_participants;
+    // PQ key derivations of leaf version 0xc2 keys (flag 0x01, SHRINCS), by flag and public key.
+    std::map<std::vector<unsigned char>, std::pair<std::set<uint256>, KeyOriginInfo>> m_pq_key_paths;
 
     std::map<std::vector<unsigned char>, std::vector<unsigned char>> unknown;
     std::set<PSBTProprietary> m_proprietary;
@@ -1051,6 +1167,12 @@ public:
                 s_value << std::span{pk};
             }
             s << value;
+        }
+
+        // Write PQ key derivations
+        for (const auto& [flagged_key, leaf_origin] : m_pq_key_paths) {
+            SerializeToVector(s, CompactSizeWriter(PSBT_OUT_PQ_KEY_DERIVATION), std::span{flagged_key});
+            SerializePQKeyDerivation(s, leaf_origin.first, leaf_origin.second);
         }
 
         // Write unknown things
@@ -1194,6 +1316,17 @@ public:
                 {
                     ExpectedKeySize("Output MuSig2 Participants Pubkeys", key, CPubKey::COMPRESSED_SIZE + 1);
                     DeserializeMuSig2ParticipantPubkeys(s, skey, m_musig2_participants, std::string{"Output"});
+                    break;
+                }
+                case PSBT_OUT_PQ_KEY_DERIVATION:
+                {
+                    if (!PQKeyFlag("Output PQ Key Derivation", key, PSBT_PQ_KEY_DERIVATION_KEY_SIZE)) {
+                        std::vector<unsigned char> val_bytes;
+                        s >> val_bytes;
+                        unknown.emplace(std::move(key), std::move(val_bytes));
+                        break;
+                    }
+                    m_pq_key_paths.emplace(std::vector<unsigned char>(key.begin() + 1, key.end()), DeserializePQKeyDerivation(s, "Output"));
                     break;
                 }
                 case PSBT_OUT_PROPRIETARY:

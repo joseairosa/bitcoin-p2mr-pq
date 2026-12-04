@@ -188,6 +188,23 @@ In a 0xc2 leaf, the first byte of every key given to `OP_CHECKSIG`, `OP_CHECKSIG
 - Policy refuses the new spends until the rules are active. Paying *to* a P2MR output has always been
   standard.
 
+### 2.6 Draft wallet standards
+
+Three drafts in [doc/p2mr-wallet/](doc/p2mr-wallet/) tell wallets how to use P2MR and SHRINCS keys. They
+change no consensus or policy rule.
+
+- **SHRINCS keys from a seed** ([shrincs-derivation.md](doc/p2mr-wallet/shrincs-derivation.md)). One BIP 39
+  seed gives every SHRINCS key through HMAC-SHA512 only, so no secp256k1 key leads to them. A key that was
+  derived again after a restore signs statelessly only, because its state is lost.
+- **`mr()` descriptors** ([mr-descriptors.md](doc/p2mr-wallet/mr-descriptors.md)). `mr({pk(K),pk(L)})`
+  describes a P2MR output. A leaf with a SHRINCS key becomes a 0xc2 leaf. A tree with one leaf is refused.
+- **PSBT fields** ([p2mr-psbt.md](doc/p2mr-wallet/p2mr-psbt.md)). P2MR reuses Taproot's script-path fields,
+  and three new fields carry SHRINCS signatures and key origins.
+
+The node's descriptor and PSBT RPCs support all three: `getdescriptorinfo`, `deriveaddresses`,
+`utxoupdatepsbt`, `descriptorprocesspsbt`, `combinepsbt`, `finalizepsbt` and `decodepsbt`. Bitcoin Core's
+wallet itself does not.
+
 ## 3. How it fixes the problem with today's cryptography
 
 | Threat | Today | With a P2MR address whose every leaf needs SHRINCS |
@@ -938,7 +955,7 @@ sixth point.
 | Regtest only | `-testactivationheight=p2mr@…` and `pqsig@…` on every network | `p2mr_pq_tests` | Testnet3, testnet4 and signet refuse both names, and mainnet refuses `-testactivationheight` altogether, so the new rules can only run on regtest. |
 | Reference match | Test vectors from the reference code at `ab78e53e`, the same commit as the spec read for this review | `shrincs_tests` | They match. |
 | BIP 360 match | BIP 360's own construction and spend test vectors, from bitcoin/bips at `78255e0e` | `p2mr_pq_tests` | They match. Each invalid spend fails for the reason that BIP 360 names. For an empty witness, this code gives the same error as for a witness of one element. Error codes are not consensus. |
-| Fuzzing | Four targets, about 0.9 million runs each in every merge run | `src/test/fuzz/` | No crash |
+| Fuzzing | Four targets, 60 s each in the full test run: 0.2 to 1.0 million runs per target (section 8.1) | `src/test/fuzz/` | No crash |
 
 ### 11.10 Not checked yet
 
@@ -970,8 +987,9 @@ sixth point.
   rules, except that its storage is a plain file (section 11.3). Only an AI agent has reviewed it, no wallet
   uses it, and the SHRINCS code under it is not constant-time. A wallet must never restore its state from a
   backup: an old state reuses one-time keys, and the spec forbids it. Only the secret key is backed up.
-- **No wallet support.** There are no descriptors or wallet RPCs for P2MR. The tests build and sign
-  transactions by hand.
+- **Draft wallet standards, no wallet.** The `mr()` descriptors, PSBT fields and SHRINCS derivation of
+  section 2.6 are drafts written for this prototype, not BIPs. The node's descriptor and PSBT RPCs use them,
+  and those RPCs sign SHRINCS statelessly only. No wallet RPC creates, tracks or spends P2MR outputs.
 - **Prototype choices.** The 0xc2 design, the weights (210 and 1,100), the context string `bitcoin-tx` and
   `key_version` = algorithm flag are this prototype's choices. See "Deviations from the drafts" in
   [doc/p2mr-pq.md](doc/p2mr-pq.md).
@@ -1001,6 +1019,13 @@ sixth point.
 | `contrib/p2mr-pq/gen_shrincs_vectors.py` | Makes `src/test/data/shrincs_vectors.json` from the reference code |
 | `src/test/data/bip360_p2mr_construction.json`, `src/test/data/bip360_p2mr_pqc_construction.json`, `src/test/data/bip360_p2mr_spending.json`, `src/test/data/bip360_LICENSE` | BIP 360's construction and spend test vectors, byte for byte from `bip-0360/ref-impl/common/tests/data` in bitcoin/bips at commit `78255e0e`. They are under BIP 360's BSD-3-Clause license, whose text is in `bip360_LICENSE`. The two construction files are the same there as at `7f62087e`, where this project first took them |
 | `contrib/p2mr-pq/shrincs-diff/` | The differential test of the C++ SHRINCS code against the reference code |
+| [doc/p2mr-wallet/](doc/p2mr-wallet/) | The three draft wallet standards of section 2.6 |
+| `src/script/shrincs_derivation.h`, `src/script/shrincs_derivation.cpp` | SHRINCS key derivation from a seed, and the `sprv`/`tspr` strings |
+| `src/script/descriptor.cpp`, `src/script/sign.cpp`, `src/psbt.h`, `src/psbt.cpp` | `mr()` descriptors, P2MR signing and the PSBT fields |
+| `src/test/shrincs_derivation_tests.cpp`, `src/test/p2mr_descriptor_tests.cpp`, `src/test/p2mr_psbt_tests.cpp` | Unit tests of the wallet drafts |
+| `test/functional/rpc_p2mr_wallet.py` | Functional test of the wallet drafts through the node's RPCs |
+| `src/test/fuzz/shrincs_derivation.cpp`, and new targets in `src/test/fuzz/descriptor_parse.cpp` and `src/test/fuzz/tapscript_pq.cpp` | Fuzz targets of the wallet drafts: `shrincs_extkey`, `mocked_mr_descriptor_parse`, `pq_leaf_match` |
+| `test/functional/test_framework/p2mr_wallet.py`, `contrib/p2mr-wallet/gen_vectors.py` | A separate Python implementation of the drafts, and the script that makes `src/test/data/shrincs_derivation.json`, `p2mr_descriptors.json` and `p2mr_psbt.json` from it |
 
 Every change sits on Bitcoin Core v32.1, commit `f0de87f040621468b956f01f526a43a010310501`, and
 `git diff f0de87f040` shows them all. The branch `swiftsync` holds the SwiftSync port of section 10, also on

@@ -349,6 +349,12 @@ void PSBTInput::FillSignatureData(SignatureData& sigdata) const
     for (const auto& [agg_key_lh, psigs] : m_musig2_partial_sigs) {
         sigdata.musig2_partial_sigs[agg_key_lh].insert(psigs.begin(), psigs.end());
     }
+    for (const auto& [key_leaf, sig] : m_pq_script_sigs) {
+        sigdata.pq_script_sigs.emplace(key_leaf, sig);
+    }
+    for (const auto& [flagged_key, leaf_origin] : m_pq_key_paths) {
+        sigdata.pq_misc_pubkeys.emplace(flagged_key, leaf_origin);
+    }
 }
 
 void PSBTInput::FromSignatureData(const SignatureData& sigdata)
@@ -358,6 +364,10 @@ void PSBTInput::FromSignatureData(const SignatureData& sigdata)
         hd_keypaths.clear();
         redeem_script.clear();
         witness_script.clear();
+        // BIP 174 finalizers drop the data that the final witness replaces. SHRINCS signatures
+        // are large, so the PQ fields go too (doc/p2mr-wallet/p2mr-psbt.md).
+        m_pq_script_sigs.clear();
+        m_pq_key_paths.clear();
 
         if (!sigdata.scriptSig.empty()) {
             final_script_sig = sigdata.scriptSig;
@@ -395,6 +405,12 @@ void PSBTInput::FromSignatureData(const SignatureData& sigdata)
     }
     for (const auto& [pubkey, leaf_origin] : sigdata.taproot_misc_pubkeys) {
         m_tap_bip32_paths.emplace(pubkey, leaf_origin);
+    }
+    for (const auto& [key_leaf, sig] : sigdata.pq_script_sigs) {
+        m_pq_script_sigs.emplace(key_leaf, sig);
+    }
+    for (const auto& [flagged_key, leaf_origin] : sigdata.pq_misc_pubkeys) {
+        m_pq_key_paths.emplace(flagged_key, leaf_origin);
     }
     m_musig2_participants.insert(sigdata.musig2_pubkeys.begin(), sigdata.musig2_pubkeys.end());
     for (const auto& [agg_key_lh, pubnonces] : sigdata.musig2_pubnonces) {
@@ -445,6 +461,8 @@ void PSBTInput::Merge(const PSBTInput& input)
         }
     }
     m_tap_bip32_paths.insert(input.m_tap_bip32_paths.begin(), input.m_tap_bip32_paths.end());
+    m_pq_script_sigs.insert(input.m_pq_script_sigs.begin(), input.m_pq_script_sigs.end());
+    m_pq_key_paths.insert(input.m_pq_key_paths.begin(), input.m_pq_key_paths.end());
 
     if (redeem_script.empty() && !input.redeem_script.empty()) redeem_script = input.redeem_script;
     if (witness_script.empty() && !input.witness_script.empty()) witness_script = input.witness_script;
@@ -473,7 +491,8 @@ bool PSBTInput::HasSignatures() const
            || !partial_sigs.empty()
            || !m_tap_key_sig.empty()
            || !m_tap_script_sigs.empty()
-           || !m_musig2_partial_sigs.empty();
+           || !m_musig2_partial_sigs.empty()
+           || !m_pq_script_sigs.empty();
 }
 
 void PSBTOutput::FillSignatureData(SignatureData& sigdata) const
@@ -499,10 +518,27 @@ void PSBTOutput::FillSignatureData(SignatureData& sigdata) const
         sigdata.tr_spenddata.internal_key = m_tap_internal_key;
         sigdata.tr_spenddata.Merge(spenddata);
         sigdata.tr_builder = builder;
+    } else if (!m_tap_tree.empty() && m_tap_internal_key.IsNull() && script.IsPayToMerkleRoot()) {
+        // The tree of a BIP 360 P2MR output, which has no internal key. The signer checks each
+        // control block against the output's Merkle root before it uses it.
+        TaprootBuilder builder;
+        for (const auto& [depth, leaf_ver, script] : m_tap_tree) {
+            builder.Add((int)depth, script, (int)leaf_ver, /*track=*/true);
+        }
+        if (builder.IsComplete() && builder.HasScripts()) {
+            TaprootSpendData spenddata{builder.GetP2MRSpendData()};
+            for (auto& [leaf, control_blocks] : spenddata.scripts) {
+                sigdata.tr_spenddata.scripts[leaf].merge(std::move(control_blocks));
+            }
+            sigdata.tr_builder = builder;
+        }
     }
     for (const auto& [pubkey, leaf_origin] : m_tap_bip32_paths) {
         sigdata.taproot_misc_pubkeys.emplace(pubkey, leaf_origin);
         sigdata.tap_pubkeys.emplace(Hash160(pubkey), pubkey);
+    }
+    for (const auto& [flagged_key, leaf_origin] : m_pq_key_paths) {
+        sigdata.pq_misc_pubkeys.emplace(flagged_key, leaf_origin);
     }
     sigdata.musig2_pubkeys.insert(m_musig2_participants.begin(), m_musig2_participants.end());
 }
@@ -527,6 +563,9 @@ void PSBTOutput::FromSignatureData(const SignatureData& sigdata)
     for (const auto& [pubkey, leaf_origin] : sigdata.taproot_misc_pubkeys) {
         m_tap_bip32_paths.emplace(pubkey, leaf_origin);
     }
+    for (const auto& [flagged_key, leaf_origin] : sigdata.pq_misc_pubkeys) {
+        m_pq_key_paths.emplace(flagged_key, leaf_origin);
+    }
     m_musig2_participants.insert(sigdata.musig2_pubkeys.begin(), sigdata.musig2_pubkeys.end());
 }
 
@@ -536,6 +575,7 @@ void PSBTOutput::Merge(const PSBTOutput& output)
     m_proprietary.insert(output.m_proprietary.begin(), output.m_proprietary.end());
     unknown.insert(output.unknown.begin(), output.unknown.end());
     m_tap_bip32_paths.insert(output.m_tap_bip32_paths.begin(), output.m_tap_bip32_paths.end());
+    m_pq_key_paths.insert(output.m_pq_key_paths.begin(), output.m_pq_key_paths.end());
 
     if (redeem_script.empty() && !output.redeem_script.empty()) redeem_script = output.redeem_script;
     if (witness_script.empty() && !output.witness_script.empty()) witness_script = output.witness_script;
@@ -687,7 +727,9 @@ util::Expected<void, PSBTError> SignPSBTInput(const SigningProvider& provider, P
     // If only the parameter is provided, use it and add it to the PSBT if it is other than SIGHASH_DEFAULT
     // for all input types, and not SIGHASH_ALL for non-taproot input types.
     // If neither are provided, use SIGHASH_DEFAULT if it is taproot, and SIGHASH_ALL for everything else.
-    int sighash{options.sighash_type.value_or(utxo.scriptPubKey.IsPayToTaproot() ? SIGHASH_DEFAULT : SIGHASH_ALL)};
+    // P2MR (BIP 360) signs with the BIP 341 signature message, so it has SIGHASH_DEFAULT too.
+    const bool schnorr_sighash{utxo.scriptPubKey.IsPayToTaproot() || utxo.scriptPubKey.IsPayToMerkleRoot()};
+    int sighash{options.sighash_type.value_or(schnorr_sighash ? SIGHASH_DEFAULT : SIGHASH_ALL)};
 
     // For user safety, the desired sighash must be provided if the PSBT wants something other than the default set in the previous line.
     if (input.sighash_type && input.sighash_type != sighash) {
@@ -696,8 +738,8 @@ util::Expected<void, PSBTError> SignPSBTInput(const SigningProvider& provider, P
     // Set the PSBT sighash field when sighash is not DEFAULT or ALL
     // DEFAULT is allowed for non-taproot inputs since DEFAULT may be passed for them (e.g. the psbt being signed also has taproot inputs)
     // Note that signing already aliases DEFAULT to ALL for non-taproot inputs.
-    if (utxo.scriptPubKey.IsPayToTaproot() ? sighash != SIGHASH_DEFAULT :
-                                            (sighash != SIGHASH_DEFAULT && sighash != SIGHASH_ALL)) {
+    if (schnorr_sighash ? sighash != SIGHASH_DEFAULT :
+                          (sighash != SIGHASH_DEFAULT && sighash != SIGHASH_ALL)) {
         input.sighash_type = sighash;
     }
 
@@ -709,6 +751,9 @@ util::Expected<void, PSBTError> SignPSBTInput(const SigningProvider& provider, P
         for (const auto& [_, sig] : input.m_tap_script_sigs) {
             if (sig.size() != 64) return util::Unexpected{PSBTError::SIGHASH_MISMATCH};
         }
+        for (const auto& [_, sig] : input.m_pq_script_sigs) {
+            if (sig.empty() || sig.size() != shrincs::SignatureSizeForIndicator(sig[0])) return util::Unexpected{PSBTError::SIGHASH_MISMATCH};
+        }
     } else {
         if (!input.m_tap_key_sig.empty() && (input.m_tap_key_sig.size() != 65 || input.m_tap_key_sig.back() != sighash)) {
             return util::Unexpected{PSBTError::SIGHASH_MISMATCH};
@@ -718,6 +763,11 @@ util::Expected<void, PSBTError> SignPSBTInput(const SigningProvider& provider, P
         }
         for (const auto& [_, sig] : input.partial_sigs) {
             if (sig.second.back() != sighash) return util::Unexpected{PSBTError::SIGHASH_MISMATCH};
+        }
+        for (const auto& [_, sig] : input.m_pq_script_sigs) {
+            if (sig.empty() || sig.size() != shrincs::SignatureSizeForIndicator(sig[0]) + 1 || sig.back() != sighash) {
+                return util::Unexpected{PSBTError::SIGHASH_MISMATCH};
+            }
         }
     }
 

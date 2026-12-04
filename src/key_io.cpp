@@ -8,13 +8,17 @@
 #include <bech32.h>
 #include <script/interpreter.h>
 #include <script/solver.h>
+#include <support/cleanse.h>
 #include <tinyformat.h>
+#include <util/chaintype.h>
 #include <util/overflow.h>
 #include <util/strencodings.h>
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstring>
+#include <span>
 
 /// Maximum witness length for Bech32 addresses.
 static constexpr std::size_t BECH32_WITNESS_PROG_MAX_LEN = 40;
@@ -289,6 +293,57 @@ std::string EncodeExtKey(const CExtKey& key)
     key.Encode(data.data() + size);
     std::string ret = EncodeBase58Check(data);
     memory_cleanse(data.data(), data.size());
+    return ret;
+}
+
+namespace {
+constexpr size_t SHRINCS_EXTKEY_SIZE{4 + shrincs_hd::EXTKEY_PAYLOAD_SIZE};
+
+const std::array<uint8_t, 4>& ShrincsExtKeyVersion()
+{
+    return Params().GetChainType() == ChainType::MAIN ? shrincs_hd::VERSION_MAINNET : shrincs_hd::VERSION_TESTNET;
+}
+} // namespace
+
+std::optional<shrincs_hd::ExtKey> DecodeShrincsExtKey(const std::string& str)
+{
+    std::optional<shrincs_hd::ExtKey> ret;
+    std::vector<unsigned char> data;
+    if (DecodeBase58Check(str, data, SHRINCS_EXTKEY_SIZE) && data.size() == SHRINCS_EXTKEY_SIZE) {
+        const auto& version{ShrincsExtKeyVersion()};
+        if (std::equal(version.begin(), version.end(), data.begin())) {
+            ret = shrincs_hd::ExtKey::Decode(std::span{data}.subspan<4, shrincs_hd::EXTKEY_PAYLOAD_SIZE>());
+        }
+    }
+    if (!data.empty()) {
+        memory_cleanse(data.data(), data.size());
+    }
+    return ret;
+}
+
+std::string EncodeShrincsExtKey(const shrincs_hd::ExtKey& key)
+{
+    std::vector<unsigned char> data(SHRINCS_EXTKEY_SIZE);
+    const auto& version{ShrincsExtKeyVersion()};
+    std::copy(version.begin(), version.end(), data.begin());
+    key.Encode(std::span{data}.subspan<4, shrincs_hd::EXTKEY_PAYLOAD_SIZE>());
+    std::string ret = EncodeBase58Check(data);
+    memory_cleanse(data.data(), data.size());
+    return ret;
+}
+
+bool IsShrincsExtKeyString(const std::string& str)
+{
+    std::vector<unsigned char> data;
+    bool ret{false};
+    if (DecodeBase58Check(str, data, SHRINCS_EXTKEY_SIZE) && data.size() == SHRINCS_EXTKEY_SIZE) {
+        for (const auto& version : {shrincs_hd::VERSION_MAINNET, shrincs_hd::VERSION_TESTNET}) {
+            ret = ret || std::equal(version.begin(), version.end(), data.begin());
+        }
+    }
+    if (!data.empty()) {
+        memory_cleanse(data.data(), data.size());
+    }
     return ret;
 }
 

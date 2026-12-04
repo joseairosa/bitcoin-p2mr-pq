@@ -965,6 +965,30 @@ const RPCResult& DecodePSBTInputs()
                         {RPCResult::Type::STR_HEX, "partial_sig", "The partial signature itself."},
                     }},
                 }},
+                {RPCResult::Type::ARR, "pq_script_path_sigs", /*optional=*/true, "Signatures of flagged keys in leaf version 0xc2 scripts (doc/p2mr-wallet/p2mr-psbt.md)",
+                {
+                    {RPCResult::Type::OBJ, "", "",
+                    {
+                        {RPCResult::Type::STR, "algorithm", "The key's algorithm: shrincs"},
+                        {RPCResult::Type::STR_HEX, "pubkey", "The public key, without its flag byte"},
+                        {RPCResult::Type::STR_HEX, "leaf_hash", "The leaf hash for this signature"},
+                        {RPCResult::Type::STR_HEX, "sig", "The signature itself"},
+                    }},
+                }},
+                {RPCResult::Type::ARR, "pq_key_derivations", /*optional=*/true, "Origins of flagged keys in leaf version 0xc2 scripts (doc/p2mr-wallet/p2mr-psbt.md)",
+                {
+                    {RPCResult::Type::OBJ, "", "",
+                    {
+                        {RPCResult::Type::STR, "algorithm", "The key's algorithm: shrincs"},
+                        {RPCResult::Type::STR_HEX, "pubkey", "The public key, without its flag byte"},
+                        {RPCResult::Type::STR, "master_fingerprint", "The fingerprint of the master key"},
+                        {RPCResult::Type::STR, "path", "The path"},
+                        {RPCResult::Type::ARR, "leaf_hashes", "The hashes of the leaves this key appears in",
+                        {
+                            {RPCResult::Type::STR_HEX, "hash", "The hash of a leaf this key appears in"},
+                        }},
+                    }},
+                }},
                 {RPCResult::Type::OBJ_DYN, "unknown", /*optional=*/ true, "The unknown input fields",
                 {
                     {RPCResult::Type::STR_HEX, "key", "(key-value pair) An unknown key-value pair"},
@@ -1051,6 +1075,20 @@ const RPCResult& DecodePSBTOutputs()
                         }},
                     }},
                 }},
+                {RPCResult::Type::ARR, "pq_key_derivations", /*optional=*/true, "Origins of flagged keys in leaf version 0xc2 scripts (doc/p2mr-wallet/p2mr-psbt.md)",
+                {
+                    {RPCResult::Type::OBJ, "", "",
+                    {
+                        {RPCResult::Type::STR, "algorithm", "The key's algorithm: shrincs"},
+                        {RPCResult::Type::STR_HEX, "pubkey", "The public key, without its flag byte"},
+                        {RPCResult::Type::STR, "master_fingerprint", "The fingerprint of the master key"},
+                        {RPCResult::Type::STR, "path", "The path"},
+                        {RPCResult::Type::ARR, "leaf_hashes", "The hashes of the leaves this key appears in",
+                        {
+                            {RPCResult::Type::STR_HEX, "hash", "The hash of a leaf this key appears in"},
+                        }},
+                    }},
+                }},
                 {RPCResult::Type::OBJ_DYN, "unknown", /*optional=*/true, "The unknown output fields",
                 {
                     {RPCResult::Type::STR_HEX, "key", "(key-value pair) An unknown key-value pair"},
@@ -1069,6 +1107,27 @@ const RPCResult& DecodePSBTOutputs()
         }
     };
     return decodepsbt_outputs;
+}
+
+/** decodepsbt's view of PQ key derivation fields (doc/p2mr-wallet/p2mr-psbt.md). */
+static UniValue PQKeyDerivationsToUniv(const std::map<std::vector<unsigned char>, std::pair<std::set<uint256>, KeyOriginInfo>>& paths)
+{
+    UniValue keypaths(UniValue::VARR);
+    for (const auto& [flagged_key, leaf_origin] : paths) {
+        const auto& [leaf_hashes, origin] = leaf_origin;
+        UniValue path_obj(UniValue::VOBJ);
+        path_obj.pushKV("algorithm", "shrincs");
+        path_obj.pushKV("pubkey", HexStr(std::span{flagged_key}.subspan(1)));
+        path_obj.pushKV("master_fingerprint", strprintf("%08x", ReadBE32(origin.fingerprint.data())));
+        path_obj.pushKV("path", WriteHDKeypath(origin.path));
+        UniValue leaf_hashes_arr(UniValue::VARR);
+        for (const auto& leaf_hash : leaf_hashes) {
+            leaf_hashes_arr.push_back(HexStr(leaf_hash));
+        }
+        path_obj.pushKV("leaf_hashes", std::move(leaf_hashes_arr));
+        keypaths.push_back(std::move(path_obj));
+    }
+    return keypaths;
 }
 
 static RPCMethod decodepsbt()
@@ -1458,6 +1517,24 @@ static RPCMethod decodepsbt()
             in.pushKV("musig2_partial_sigs", musig_partial_sigs);
         }
 
+        // PQ fields of leaf version 0xc2 keys
+        if (!input.m_pq_script_sigs.empty()) {
+            UniValue pq_sigs(UniValue::VARR);
+            for (const auto& [key_leaf, sig] : input.m_pq_script_sigs) {
+                const auto& [flagged_key, leaf_hash] = key_leaf;
+                UniValue sigobj(UniValue::VOBJ);
+                sigobj.pushKV("algorithm", "shrincs");
+                sigobj.pushKV("pubkey", HexStr(std::span{flagged_key}.subspan(1)));
+                sigobj.pushKV("leaf_hash", HexStr(leaf_hash));
+                sigobj.pushKV("sig", HexStr(sig));
+                pq_sigs.push_back(std::move(sigobj));
+            }
+            in.pushKV("pq_script_path_sigs", std::move(pq_sigs));
+        }
+        if (!input.m_pq_key_paths.empty()) {
+            in.pushKV("pq_key_derivations", PQKeyDerivationsToUniv(input.m_pq_key_paths));
+        }
+
         // Proprietary
         if (!input.m_proprietary.empty()) {
             UniValue proprietary(UniValue::VARR);
@@ -1575,6 +1652,11 @@ static RPCMethod decodepsbt()
                 musig_pubkeys.push_back(musig_part);
             }
             out.pushKV("musig2_participant_pubkeys", musig_pubkeys);
+        }
+
+        // PQ key derivations of leaf version 0xc2 keys
+        if (!output.m_pq_key_paths.empty()) {
+            out.pushKV("pq_key_derivations", PQKeyDerivationsToUniv(output.m_pq_key_paths));
         }
 
         // Proprietary

@@ -9,6 +9,7 @@
 #include <consensus/consensus.h>
 #include <crypto/hex_base.h>
 #include <crypto/sha256.h>
+#include <crypto/shrincs.h>
 #include <hash.h>
 #include <key.h>
 #include <key_io.h>
@@ -20,6 +21,7 @@
 #include <script/miniscript.h>
 #include <script/parsing.h>
 #include <script/script.h>
+#include <script/shrincs_derivation.h>
 #include <script/signingprovider.h>
 #include <script/solver.h>
 #include <serialize.h>
@@ -851,6 +853,114 @@ public:
     }
 };
 
+/** A SHRINCS key in a leaf version 0xc2 leaf of mr() (doc/p2mr-wallet/mr-descriptors.md).
+ *
+ *  It is not a PubkeyProvider: a SHRINCS key is not a secp256k1 key, has no extended public form,
+ *  and is never ranged, so it is known in full once parsed. The private form names an extended
+ *  key and hardened steps, and the secret key is made when the descriptor is parsed. */
+class ShrincsKeyProvider
+{
+    shrincs_hd::PubKey m_pubkey;
+    //! The key's origin: an explicit origin followed by the steps, or the extended key's own
+    //! fingerprint and the steps. Unset for a public key written without an origin.
+    std::optional<KeyOriginInfo> m_origin;
+    //! Private form only: the extended key it was written with (by ExtKey::GetID()), the
+    //! steps after it, and the origin written before it, if any.
+    std::optional<uint256> m_ext_id;
+    KeyPath m_steps;
+    std::optional<KeyOriginInfo> m_explicit_origin;
+    //! Whether hardened steps are written with ' rather than h. As for other keys, one marker
+    //! holds for the whole key expression: the marker of its last hardened step.
+    bool m_apostrophe;
+
+    bool UseApostrophe(PubkeyProvider::StringType type, bool normalized) const
+    {
+        switch (type) {
+        case PubkeyProvider::StringType::COMPAT: return true;
+        case PubkeyProvider::StringType::CANONICAL: return false;
+        case PubkeyProvider::StringType::PUBLIC: return !normalized && m_apostrophe;
+        } // no default case, so the compiler can warn about missing cases
+        assert(false);
+    }
+
+public:
+    ShrincsKeyProvider(const shrincs_hd::PubKey& pubkey, std::optional<KeyOriginInfo> origin, std::optional<uint256> ext_id,
+                       KeyPath steps, std::optional<KeyOriginInfo> explicit_origin, bool apostrophe)
+        : m_pubkey(pubkey), m_origin(std::move(origin)), m_ext_id(std::move(ext_id)), m_steps(std::move(steps)),
+          m_explicit_origin(std::move(explicit_origin)), m_apostrophe(apostrophe) {}
+
+    const shrincs_hd::PubKey& GetPubKey() const { return m_pubkey; }
+
+    /** The key as a 0xc2 script writes it: the SHRINCS flag, then the 48-byte public key. */
+    std::vector<unsigned char> FlaggedKey() const
+    {
+        std::vector<unsigned char> ret;
+        ret.reserve(1 + m_pubkey.size());
+        ret.push_back(TAPSCRIPT_PQ_ALGO_SHRINCS);
+        ret.insert(ret.end(), m_pubkey.begin(), m_pubkey.end());
+        return ret;
+    }
+
+    /** The public form: "[fingerprint/path]" and the public key in hex. */
+    std::string ToString(PubkeyProvider::StringType type, bool normalized = false) const
+    {
+        if (!m_origin) return HexStr(m_pubkey);
+        return "[" + HexStr(m_origin->fingerprint) + FormatHDKeypath(m_origin->path, UseApostrophe(type, normalized)) + "]" + HexStr(m_pubkey);
+    }
+
+    /** The private form, if arg has the extended key it was written with. Otherwise the public
+     *  form, and false: a SHRINCS secret key on its own has no string form. */
+    bool ToPrivateString(const SigningProvider& arg, std::string& out) const
+    {
+        shrincs_hd::ExtKey ext;
+        if (!m_ext_id || !arg.GetShrincsExtKey(*m_ext_id, ext)) {
+            out = ToString(PubkeyProvider::StringType::PUBLIC);
+            return false;
+        }
+        out.clear();
+        if (m_explicit_origin) {
+            out = "[" + HexStr(m_explicit_origin->fingerprint) + FormatHDKeypath(m_explicit_origin->path, m_apostrophe) + "]";
+        }
+        out += EncodeShrincsExtKey(ext) + FormatHDKeypath(m_steps, m_apostrophe);
+        return true;
+    }
+
+    bool HavePrivateKey(const SigningProvider& arg) const
+    {
+        CPrivKey seckey;
+        shrincs_hd::ExtKey ext;
+        return arg.GetShrincsKey(m_pubkey, seckey) || (m_ext_id && arg.GetShrincsExtKey(*m_ext_id, ext));
+    }
+
+    /** Copy the secret key, and the extended key it was written with, from arg into out. If arg
+     *  has only the extended key, derive the secret key again (one SHRINCS key generation). */
+    void GetPrivKey(const SigningProvider& arg, FlatSigningProvider& out) const
+    {
+        shrincs_hd::ExtKey ext;
+        const bool have_ext{m_ext_id && arg.GetShrincsExtKey(*m_ext_id, ext)};
+        if (have_ext) out.shrincs_ext_keys.emplace(*m_ext_id, ext);
+        CPrivKey seckey;
+        if (arg.GetShrincsKey(m_pubkey, seckey)) {
+            out.shrincs_keys.emplace(m_pubkey, std::move(seckey));
+            return;
+        }
+        if (!have_ext) return;
+        for (const uint32_t step : m_steps) {
+            std::optional<shrincs_hd::ExtKey> child{ext.Derive(step)};
+            if (!child) return;
+            ext = std::move(*child);
+        }
+        shrincs_hd::KeyPair pair{ext.GetKeyPair()};
+        if (pair.pubkey == m_pubkey) out.shrincs_keys.emplace(m_pubkey, std::move(pair.seckey));
+    }
+
+    /** Put the key's origin into out, for signers and PSBTs. */
+    void AddKeyInfo(FlatSigningProvider& out) const
+    {
+        if (m_origin) out.shrincs_origins.emplace(m_pubkey, *m_origin);
+    }
+};
+
 /** Base class for all Descriptor implementations. */
 class DescriptorImpl : public Descriptor
 {
@@ -882,6 +992,9 @@ protected:
      *  @return A vector with scriptPubKeys for this descriptor.
      */
     virtual std::vector<CScript> MakeScripts(const std::vector<CPubKey>& pubkeys, std::span<const CScript> scripts, FlatSigningProvider& out) const = 0;
+
+    /** Private data of keys that are not in m_pubkey_args (SHRINCS keys), for ExpandPrivate(). */
+    virtual void GetExtraPrivKeys(const SigningProvider& provider, FlatSigningProvider& out) const {}
 
 public:
     DescriptorImpl(std::vector<std::unique_ptr<PubkeyProvider>> pubkeys, const std::string& name) : m_pubkey_args(std::move(pubkeys)), m_name(name), m_subdescriptor_args() {}
@@ -1065,6 +1178,7 @@ public:
         for (const auto& p : m_pubkey_args) {
             p->GetPrivKey(pos, provider, out);
         }
+        GetExtraPrivKeys(provider, out);
         for (const auto& arg : m_subdescriptor_args) {
             arg->ExpandPrivate(pos, provider, out);
         }
@@ -1100,6 +1214,10 @@ public:
     }
 
     virtual std::unique_ptr<DescriptorImpl> Clone() const = 0;
+
+    /** The leaf version of this descriptor as a leaf of mr(): 0xc0 (BIP 342) for every leaf but
+     *  PQLeafDescriptor (doc/p2mr-wallet/mr-descriptors.md). */
+    virtual uint8_t LeafVersion() const { return TAPROOT_LEAF_TAPSCRIPT; }
 
     bool HasScripts() const override { return true; }
 
@@ -1822,6 +1940,251 @@ public:
     }
 };
 
+/** A leaf version 0xc2 leaf of mr(): pk(), multi_a() or sortedmulti_a() over flagged keys, with at
+ *  least one SHRINCS key (doc/p2mr-wallet/mr-descriptors.md). Its secp256k1 keys are in
+ *  m_pubkey_args and its SHRINCS keys in m_shrincs_keys. m_order lists all keys as written. */
+class PQLeafDescriptor final : public DescriptorImpl
+{
+public:
+    struct KeySlot {
+        bool shrincs; //!< Whether the key is m_shrincs_keys[index] rather than m_pubkey_args[index].
+        size_t index;
+    };
+
+private:
+    const uint32_t m_threshold; //!< 0 for pk()
+    const bool m_sorted;
+    const std::vector<ShrincsKeyProvider> m_shrincs_keys;
+    const std::vector<KeySlot> m_order;
+
+    bool IsMulti() const { return m_threshold > 0; }
+
+protected:
+    std::vector<CScript> MakeScripts(const std::vector<CPubKey>& keys, std::span<const CScript>, FlatSigningProvider& out) const override
+    {
+        for (const auto& key : m_shrincs_keys) key.AddKeyInfo(out);
+        std::vector<std::vector<unsigned char>> flagged;
+        flagged.reserve(m_order.size());
+        for (const auto& slot : m_order) {
+            if (slot.shrincs) {
+                flagged.push_back(m_shrincs_keys[slot.index].FlaggedKey());
+            } else {
+                const XOnlyPubKey xonly{keys[slot.index]};
+                std::vector<unsigned char> key{TAPSCRIPT_PQ_ALGO_BIP340};
+                key.insert(key.end(), xonly.begin(), xonly.end());
+                flagged.push_back(std::move(key));
+            }
+        }
+        if (m_sorted) std::sort(flagged.begin(), flagged.end());
+        CScript script;
+        script << flagged[0] << OP_CHECKSIG;
+        for (size_t i = 1; i < flagged.size(); ++i) {
+            script << flagged[i] << OP_CHECKSIGADD;
+        }
+        if (IsMulti()) script << int64_t{m_threshold} << OP_NUMEQUAL;
+        return Vector(std::move(script));
+    }
+
+    void GetExtraPrivKeys(const SigningProvider& provider, FlatSigningProvider& out) const override
+    {
+        for (const auto& key : m_shrincs_keys) key.GetPrivKey(provider, out);
+    }
+
+public:
+    PQLeafDescriptor(uint32_t threshold, bool sorted, std::vector<std::unique_ptr<PubkeyProvider>> ec_keys,
+                     std::vector<ShrincsKeyProvider> shrincs_keys, std::vector<KeySlot> order)
+        : DescriptorImpl(std::move(ec_keys), threshold == 0 ? "pk" : (sorted ? "sortedmulti_a" : "multi_a")),
+          m_threshold(threshold), m_sorted(sorted), m_shrincs_keys(std::move(shrincs_keys)), m_order(std::move(order))
+    {
+        assert(!m_shrincs_keys.empty());
+        assert(m_order.size() == m_pubkey_args.size() + m_shrincs_keys.size());
+        assert(IsMulti() ? m_threshold <= m_order.size() : m_order.size() == 1);
+    }
+
+    uint8_t LeafVersion() const override { return TAPROOT_LEAF_TAPSCRIPT_PQ; }
+    bool IsSingleType() const final { return true; }
+
+    bool HavePrivateKeys(const SigningProvider& arg) const override
+    {
+        for (const auto& key : m_pubkey_args) {
+            if (!key->HavePrivateKeys(arg)) return false;
+        }
+        for (const auto& key : m_shrincs_keys) {
+            if (!key.HavePrivateKey(arg)) return false;
+        }
+        return true;
+    }
+
+    // Keys are written in their own order, which mixes the two kinds.
+    bool ToStringHelper(const SigningProvider* arg, std::string& out, const StringType type, const DescriptorCache* cache = nullptr) const override
+    {
+        std::string ret{m_name + "("};
+        if (IsMulti()) ret += strprintf("%u,", m_threshold);
+        const bool is_private{type == StringType::PRIVATE};
+        // For private string output, track if at least one key has a private key available.
+        bool any_success{!is_private};
+        for (size_t pos = 0; pos < m_order.size(); ++pos) {
+            if (pos) ret += ",";
+            std::string tmp;
+            const KeySlot& slot{m_order[pos]};
+            if (slot.shrincs) {
+                const ShrincsKeyProvider& key{m_shrincs_keys[slot.index]};
+                switch (type) {
+                case StringType::NORMALIZED: tmp = key.ToString(PubkeyProvider::StringType::PUBLIC, /*normalized=*/true); break;
+                case StringType::PRIVATE: any_success = key.ToPrivateString(*arg, tmp) || any_success; break;
+                case StringType::PUBLIC: tmp = key.ToString(PubkeyProvider::StringType::PUBLIC); break;
+                case StringType::COMPAT: tmp = key.ToString(PubkeyProvider::StringType::COMPAT); break;
+                case StringType::CANONICAL: tmp = key.ToString(PubkeyProvider::StringType::CANONICAL); break;
+                }
+            } else {
+                const PubkeyProvider& key{*m_pubkey_args[slot.index]};
+                switch (type) {
+                case StringType::NORMALIZED:
+                    if (!key.ToNormalizedString(*arg, tmp, cache)) return false;
+                    break;
+                case StringType::PRIVATE: any_success = key.ToPrivateString(*arg, tmp) || any_success; break;
+                case StringType::PUBLIC: tmp = key.ToString(PubkeyProvider::StringType::PUBLIC); break;
+                case StringType::COMPAT: tmp = key.ToString(PubkeyProvider::StringType::COMPAT); break;
+                case StringType::CANONICAL: tmp = key.ToString(PubkeyProvider::StringType::CANONICAL); break;
+                }
+            }
+            ret += tmp;
+        }
+        out = std::move(ret) + ")";
+        return any_success;
+    }
+
+    std::optional<int64_t> ScriptSize() const override
+    {
+        int64_t size{0};
+        for (const auto& slot : m_order) {
+            // The push of the flagged key, and OP_CHECKSIG or OP_CHECKSIGADD.
+            size += 1 + 1 + (slot.shrincs ? shrincs::PUBKEY_SIZE : 32) + 1;
+        }
+        if (IsMulti()) size += BuildScript(int64_t{m_threshold}).size() + 1;
+        return size;
+    }
+
+    std::optional<int64_t> MaxSatSize(bool) const override
+    {
+        // The largest signature of each key with a hashtype byte, and its length prefix: 5,778
+        // bytes for SHRINCS (stateless) and 65 bytes for BIP 340.
+        std::vector<int64_t> sizes;
+        sizes.reserve(m_order.size());
+        for (const auto& slot : m_order) {
+            sizes.push_back(slot.shrincs ? GetSizeOfCompactSize(shrincs::SL_SIGNATURE_SIZE + 1) + shrincs::SL_SIGNATURE_SIZE + 1 : 1 + 65);
+        }
+        if (!IsMulti()) return sizes[0];
+        std::sort(sizes.begin(), sizes.end(), std::greater<int64_t>());
+        const int64_t sigs{std::accumulate(sizes.begin(), sizes.begin() + m_threshold, int64_t{0})};
+        // Each key without a signature takes an empty element.
+        return sigs + int64_t(sizes.size() - m_threshold);
+    }
+
+    std::optional<int64_t> MaxSatisfactionElems() const override { return m_order.size(); }
+
+    std::unique_ptr<DescriptorImpl> Clone() const override
+    {
+        std::vector<std::unique_ptr<PubkeyProvider>> providers;
+        providers.reserve(m_pubkey_args.size());
+        for (const auto& arg : m_pubkey_args) {
+            providers.push_back(arg->Clone());
+        }
+        return std::make_unique<PQLeafDescriptor>(m_threshold, m_sorted, std::move(providers), m_shrincs_keys, m_order);
+    }
+};
+
+/** A parsed mr(...) descriptor: a BIP 360 P2MR output (doc/p2mr-wallet/mr-descriptors.md). */
+class MRDescriptor final : public DescriptorImpl
+{
+    std::vector<int> m_depths;
+protected:
+    std::vector<CScript> MakeScripts(const std::vector<CPubKey>&, std::span<const CScript> scripts, FlatSigningProvider& out) const override
+    {
+        TaprootBuilder builder;
+        assert(m_depths.size() == scripts.size());
+        for (size_t pos = 0; pos < m_depths.size(); ++pos) {
+            builder.Add(m_depths[pos], scripts[pos], m_subdescriptor_args[pos]->LeafVersion(), /*track=*/true);
+        }
+        if (!builder.IsComplete() || !builder.HasScripts()) return {};
+        const uint256 root{builder.GetMerkleRoot()};
+        out.mr_trees[root] = builder;
+        return Vector(CScript() << OP_2 << ToByteVector(root));
+    }
+    bool ToStringSubScriptHelper(const SigningProvider* arg, std::string& ret, const StringType type, const DescriptorCache* cache = nullptr) const override
+    {
+        // As in tr(): leaves in depth-first order, with braces for the branches.
+        std::vector<bool> path;
+        const bool is_private{type == StringType::PRIVATE};
+        bool any_success{!is_private};
+        for (size_t pos = 0; pos < m_depths.size(); ++pos) {
+            if (pos) ret += ',';
+            while ((int)path.size() <= m_depths[pos]) {
+                if (path.size()) ret += '{';
+                path.push_back(false);
+            }
+            std::string tmp;
+            const bool subscript_res{m_subdescriptor_args[pos]->ToStringHelper(arg, tmp, type, cache)};
+            if (!is_private && !subscript_res) return false;
+            any_success = any_success || subscript_res;
+            ret += tmp;
+            while (!path.empty() && path.back()) {
+                if (path.size() > 1) ret += '}';
+                path.pop_back();
+            }
+            if (!path.empty()) path.back() = true;
+        }
+        return any_success;
+    }
+public:
+    MRDescriptor(std::vector<std::unique_ptr<DescriptorImpl>> descs, std::vector<int> depths) :
+        DescriptorImpl({}, std::move(descs), "mr"), m_depths(std::move(depths))
+    {
+        assert(m_subdescriptor_args.size() == m_depths.size());
+        assert(m_depths.size() >= 2);
+    }
+    std::optional<OutputType> GetOutputType() const override { return OutputType::BECH32M; }
+    bool IsSingleType() const final { return true; }
+
+    std::optional<int64_t> ScriptSize() const override { return 1 + 1 + WITNESS_V2_P2MR_SIZE; }
+
+    std::optional<int64_t> MaxSatisfactionWeight(bool use_max_sig) const override
+    {
+        // P2MR has no key path: the largest script path witness of any leaf. Witness bytes weigh 1.
+        int64_t max_weight{0};
+        for (size_t pos = 0; pos < m_depths.size(); ++pos) {
+            const auto sat_size{m_subdescriptor_args[pos]->MaxSatSize(use_max_sig)};
+            const auto script_size{m_subdescriptor_args[pos]->ScriptSize()};
+            if (!sat_size || !script_size) return {};
+            const int64_t control_size = P2MR_CONTROL_BASE_SIZE + TAPROOT_CONTROL_NODE_SIZE * m_depths[pos];
+            const int64_t weight = *sat_size + GetSizeOfCompactSize(*script_size) + *script_size +
+                                   GetSizeOfCompactSize(control_size) + control_size;
+            max_weight = std::max(max_weight, weight);
+        }
+        return max_weight;
+    }
+
+    std::optional<int64_t> MaxSatisfactionElems() const override
+    {
+        int64_t max_elems{0};
+        for (const auto& sub : m_subdescriptor_args) {
+            const auto elems{sub->MaxSatisfactionElems()};
+            if (!elems) return {};
+            // The satisfaction, then the script and the control block.
+            max_elems = std::max(max_elems, *elems + 2);
+        }
+        return max_elems;
+    }
+
+    std::unique_ptr<DescriptorImpl> Clone() const override
+    {
+        std::vector<std::unique_ptr<DescriptorImpl>> subdescs;
+        subdescs.reserve(m_subdescriptor_args.size());
+        std::transform(m_subdescriptor_args.begin(), m_subdescriptor_args.end(), std::back_inserter(subdescs), [](const std::unique_ptr<DescriptorImpl>& d) { return d->Clone(); });
+        return std::make_unique<MRDescriptor>(std::move(subdescs), m_depths);
+    }
+};
+
 /** A parsed unused(KEY) descriptor */
 class UnusedDescriptor final : public DescriptorImpl
 {
@@ -1850,6 +2213,7 @@ enum class ParseScriptContext {
     P2WSH,   //!< Inside wsh() (script becomes v0 witness script)
     P2TR,    //!< Inside tr() (either internal key, or BIP342 script leaf)
     MUSIG,   //!< Inside musig() (implies P2TR, cannot have nested musig())
+    P2MR,    //!< Inside mr() (a BIP342 or leaf version 0xc2 script leaf, doc/p2mr-wallet/mr-descriptors.md)
 };
 
 /**
@@ -1994,7 +2358,7 @@ std::vector<std::unique_ptr<PubkeyProvider>> ParsePubkeyInner(uint32_t& key_exp_
                     error = "Uncompressed keys are not allowed";
                     return {};
                 }
-            } else if (data.size() == 32 && ctx == ParseScriptContext::P2TR) {
+            } else if (data.size() == 32 && (ctx == ParseScriptContext::P2TR || ctx == ParseScriptContext::P2MR)) {
                 unsigned char fullkey[33] = {0x02};
                 std::copy(data.begin(), data.end(), fullkey + 1);
                 pubkey.Set(std::begin(fullkey), std::end(fullkey));
@@ -2012,7 +2376,7 @@ std::vector<std::unique_ptr<PubkeyProvider>> ParsePubkeyInner(uint32_t& key_exp_
             if (permit_uncompressed || key.IsCompressed()) {
                 CPubKey pubkey = key.GetPubKey();
                 out.keys.emplace(pubkey.GetID(), key);
-                ret.emplace_back(std::make_unique<ConstPubkeyProvider>(key_exp_index, pubkey, ctx == ParseScriptContext::P2TR));
+                ret.emplace_back(std::make_unique<ConstPubkeyProvider>(key_exp_index, pubkey, ctx == ParseScriptContext::P2TR || ctx == ParseScriptContext::P2MR));
                 ++key_exp_index;
                 return ret;
             } else {
@@ -2039,6 +2403,135 @@ std::vector<std::unique_ptr<PubkeyProvider>> ParsePubkeyInner(uint32_t& key_exp_
     }
     ++key_exp_index;
     return ret;
+}
+
+/** The key itself in a key expression: what follows the key origin, up to the first '/'. */
+std::string KeyExpressionBody(std::span<const char> sp)
+{
+    const auto origin_split{Split(sp, ']')};
+    const auto slash_split{Split(origin_split.back(), '/')};
+    return std::string(slash_split[0].begin(), slash_split[0].end());
+}
+
+/** Whether a key expression names a SHRINCS key (doc/p2mr-wallet/mr-descriptors.md): a 96-character
+ *  hex public key, or an sprv or tspr extended private key. No secp256k1 key looks like either. */
+bool LooksLikeShrincsKey(std::span<const char> sp)
+{
+    const std::string body{util::TrimString(KeyExpressionBody(sp))};
+    return (body.size() == 2 * shrincs::PUBKEY_SIZE && IsHex(body)) || body.starts_with("sprv") || body.starts_with("tspr");
+}
+
+enum class ShrincsKeyParse { NOT_SHRINCS, OK, ERROR };
+
+/** Parse a SHRINCS key expression of an mr() leaf. Returns NOT_SHRINCS for any other key. Errors
+ *  never quote the key, which may be an extended private key. */
+ShrincsKeyParse ParseShrincsKey(std::span<const char> sp, FlatSigningProvider& out, std::optional<ShrincsKeyProvider>& ret, std::string& error)
+{
+    if (!LooksLikeShrincsKey(sp)) return ShrincsKeyParse::NOT_SHRINCS;
+    const auto origin_split{Split(sp, ']')};
+    if (origin_split.size() > 2) {
+        error = "Multiple ']' characters found for a single pubkey";
+        return ShrincsKeyParse::ERROR;
+    }
+    // Set by the last hardened step of the origin or the path, as for other keys.
+    bool apostrophe{false};
+    std::optional<KeyOriginInfo> explicit_origin;
+    if (origin_split.size() == 2) {
+        if (origin_split[0].empty() || origin_split[0][0] != '[') {
+            error = strprintf("Key origin start '[ character expected but not found, got '%c' instead",
+                              origin_split[0].empty() ? /** empty, implies split char */ ']' : origin_split[0][0]);
+            return ShrincsKeyParse::ERROR;
+        }
+        const auto slash_split{Split(origin_split[0].subspan(1), '/')};
+        if (slash_split[0].size() != 8) {
+            error = strprintf("Fingerprint is not 4 bytes (%u characters instead of 8 characters)", slash_split[0].size());
+            return ShrincsKeyParse::ERROR;
+        }
+        const std::string fpr_hex(slash_split[0].begin(), slash_split[0].end());
+        if (!IsHex(fpr_hex)) {
+            error = strprintf("Fingerprint '%s' is not hex", fpr_hex);
+            return ShrincsKeyParse::ERROR;
+        }
+        const auto fpr_bytes{ParseHex(fpr_hex)};
+        KeyOriginInfo info;
+        std::copy_n(fpr_bytes.begin(), info.fingerprint.size(), info.fingerprint.begin());
+        std::vector<KeyPath> path;
+        if (!ParseKeyPath(slash_split, path, apostrophe, error, /*allow_multipath=*/false)) return ShrincsKeyParse::ERROR;
+        info.path = path.at(0);
+        if (!std::ranges::all_of(info.path, [](uint32_t step) { return (step & BIP32_HARDENED_FLAG) != 0; })) {
+            error = "SHRINCS key origins must use hardened steps only";
+            return ShrincsKeyParse::ERROR;
+        }
+        explicit_origin = std::move(info);
+    }
+    const auto split{Split(origin_split.back(), '/')};
+    const std::string body(split[0].begin(), split[0].end());
+    if (body.empty() || IsSpace(body.front()) || IsSpace(body.back())) {
+        error = "SHRINCS key is invalid due to whitespace";
+        return ShrincsKeyParse::ERROR;
+    }
+    if (body.size() == 2 * shrincs::PUBKEY_SIZE && IsHex(body)) {
+        if (split.size() > 1) {
+            error = "SHRINCS public keys cannot have derivation steps";
+            return ShrincsKeyParse::ERROR;
+        }
+        shrincs_hd::PubKey pubkey;
+        const auto bytes{ParseHex(body)};
+        std::copy(bytes.begin(), bytes.end(), pubkey.begin());
+        ret.emplace(pubkey, explicit_origin, /*ext_id=*/std::nullopt, KeyPath{}, std::nullopt, apostrophe);
+        return ShrincsKeyParse::OK;
+    }
+    const std::optional<shrincs_hd::ExtKey> ext{DecodeShrincsExtKey(body)};
+    if (!ext) {
+        error = IsShrincsExtKeyString(body) ? "SHRINCS extended private key is for another network or breaks a rule of the derivation draft" :
+                                              "SHRINCS extended private key is not valid";
+        return ShrincsKeyParse::ERROR;
+    }
+    KeyPath steps;
+    for (size_t i = 1; i < split.size(); ++i) {
+        const std::span<const char> elem{split[i]};
+        if (!elem.empty() && elem.front() == '*') {
+            error = "SHRINCS keys cannot be ranged";
+            return ShrincsKeyParse::ERROR;
+        }
+        if (!elem.empty() && elem.front() == '<') {
+            error = "SHRINCS keys cannot have multipath steps";
+            return ShrincsKeyParse::ERROR;
+        }
+        const auto parsed{ParseKeyPathElement(elem)};
+        if (!parsed) {
+            error = parsed.error();
+            return ShrincsKeyParse::ERROR;
+        }
+        if (!parsed->is_hardened) {
+            error = "SHRINCS key derivation steps must be hardened";
+            return ShrincsKeyParse::ERROR;
+        }
+        apostrophe = elem.back() == '\'';
+        steps.push_back(parsed->ChildNumber());
+    }
+    shrincs_hd::ExtKey node{*ext};
+    for (const uint32_t step : steps) {
+        std::optional<shrincs_hd::ExtKey> child{node.Derive(step)};
+        if (!child) {
+            error = strprintf("SHRINCS key derivation cannot go past depth %u", shrincs_hd::MAX_DEPTH);
+            return ShrincsKeyParse::ERROR;
+        }
+        node = std::move(*child);
+    }
+    shrincs_hd::KeyPair pair{node.GetKeyPair()};
+    KeyOriginInfo origin;
+    if (explicit_origin) {
+        origin = *explicit_origin;
+    } else {
+        const shrincs_hd::Fingerprint fingerprint{ext->GetFingerprint()};
+        std::copy(fingerprint.begin(), fingerprint.end(), origin.fingerprint.begin());
+    }
+    origin.path.insert(origin.path.end(), steps.begin(), steps.end());
+    out.shrincs_ext_keys.emplace(ext->GetID(), *ext);
+    out.shrincs_keys.emplace(pair.pubkey, std::move(pair.seckey));
+    ret.emplace(pair.pubkey, std::move(origin), ext->GetID(), std::move(steps), std::move(explicit_origin), apostrophe);
+    return ShrincsKeyParse::OK;
 }
 
 /** Parse a public key including origin information (if enabled). */
@@ -2190,6 +2683,11 @@ std::vector<std::unique_ptr<PubkeyProvider>> ParsePubkey(uint32_t& key_exp_index
         return ret;
     }
 
+    if (LooksLikeShrincsKey(sp)) {
+        error = ctx == ParseScriptContext::P2MR ? "SHRINCS keys are only allowed in pk(), multi_a() and sortedmulti_a() leaves" :
+                                                  "SHRINCS keys are only allowed in mr() leaves";
+        return {};
+    }
     auto origin_split = Split(sp, ']');
     if (origin_split.size() > 2) {
         error = "Multiple ']' characters found for a single pubkey";
@@ -2279,10 +2777,12 @@ struct KeyParser {
     const miniscript::MiniscriptContext m_script_ctx;
     //! The current key expression index
     uint32_t& m_expr_index;
+    //! Whether the Tapscript is a leaf of mr() rather than tr().
+    const bool m_p2mr;
 
     KeyParser(FlatSigningProvider* out LIFETIMEBOUND, const SigningProvider* in LIFETIMEBOUND,
-              miniscript::MiniscriptContext ctx, uint32_t& key_exp_index LIFETIMEBOUND)
-        : m_out(out), m_in(in), m_script_ctx(ctx), m_expr_index(key_exp_index) {}
+              miniscript::MiniscriptContext ctx, uint32_t& key_exp_index LIFETIMEBOUND, bool p2mr = false)
+        : m_out(out), m_in(in), m_script_ctx(ctx), m_expr_index(key_exp_index), m_p2mr(p2mr) {}
 
     bool KeyCompare(const Key& a, const Key& b) const {
         // Deriving a hardened step needs the private key, so use the provider that was filled
@@ -2303,7 +2803,7 @@ struct KeyParser {
     ParseScriptContext ParseContext() const {
         switch (m_script_ctx) {
             case miniscript::MiniscriptContext::P2WSH: return ParseScriptContext::P2WSH;
-            case miniscript::MiniscriptContext::TAPSCRIPT: return ParseScriptContext::P2TR;
+            case miniscript::MiniscriptContext::TAPSCRIPT: return m_p2mr ? ParseScriptContext::P2MR : ParseScriptContext::P2TR;
         }
         assert(false);
     }
@@ -2370,14 +2870,134 @@ struct KeyParser {
     }
 };
 
+/** Whether the arguments of a pk(), multi_a() or sortedmulti_a() leaf name a SHRINCS key. A list
+ *  that does not parse is left to the usual parser, which reports the error. */
+bool LeafArgsHaveShrincsKey(std::span<const char> args, bool multi)
+{
+    using namespace script;
+    if (!multi) return LooksLikeShrincsKey(args);
+    Expr(args); // the threshold
+    while (args.size()) {
+        if (!Const(",", args)) return false;
+        if (LooksLikeShrincsKey(Expr(args))) return true;
+    }
+    return false;
+}
+
+/** Parse a pk(), multi_a() or sortedmulti_a() leaf of mr() that names a SHRINCS key: a leaf version
+ *  0xc2 leaf (doc/p2mr-wallet/mr-descriptors.md). threshold_arg is false for pk(). */
+std::vector<std::unique_ptr<DescriptorImpl>> ParsePQLeaf(uint32_t& key_exp_index, std::span<const char> args, bool multi, bool sorted, FlatSigningProvider& out, std::string& error)
+{
+    using namespace script;
+    const std::string prefix{multi ? "Multi" : "pk()"};
+    uint32_t threshold{0};
+    std::vector<std::span<const char>> key_args;
+    if (!multi) {
+        key_args.push_back(args);
+    } else {
+        const auto threshold_arg{Expr(args)};
+        if (const auto maybe_thres{ToIntegral<uint32_t>(std::string_view{threshold_arg.begin(), threshold_arg.end()})}) {
+            threshold = *maybe_thres;
+        } else {
+            error = strprintf("Multi threshold '%s' is not valid", std::string(threshold_arg.begin(), threshold_arg.end()));
+            return {};
+        }
+        while (args.size()) {
+            if (!Const(",", args)) {
+                error = strprintf("Multi: expected ',', got '%c'", args[0]);
+                return {};
+            }
+            key_args.push_back(Expr(args));
+        }
+    }
+    std::vector<std::vector<std::unique_ptr<PubkeyProvider>>> ec_keys; // multipath expanded
+    std::vector<ShrincsKeyProvider> shrincs_keys;
+    std::vector<PQLeafDescriptor::KeySlot> order;
+    size_t max_providers_len{1};
+    for (const auto& key_arg : key_args) {
+        std::optional<ShrincsKeyProvider> shrincs_key;
+        switch (ParseShrincsKey(key_arg, out, shrincs_key, error)) {
+        case ShrincsKeyParse::ERROR:
+            error = strprintf("%s: %s", prefix, error);
+            return {};
+        case ShrincsKeyParse::OK:
+            for (const auto& other : shrincs_keys) {
+                if (other.GetPubKey() == shrincs_key->GetPubKey()) {
+                    error = strprintf("%s: a SHRINCS key appears twice in one leaf", prefix);
+                    return {};
+                }
+            }
+            order.push_back({/*shrincs=*/true, shrincs_keys.size()});
+            shrincs_keys.push_back(std::move(*shrincs_key));
+            break;
+        case ShrincsKeyParse::NOT_SHRINCS: {
+            auto pks{ParsePubkey(key_exp_index, key_arg, ParseScriptContext::P2MR, out, error)};
+            if (pks.empty()) {
+                error = strprintf("%s: %s", prefix, error);
+                return {};
+            }
+            max_providers_len = std::max(max_providers_len, pks.size());
+            order.push_back({/*shrincs=*/false, ec_keys.size()});
+            ec_keys.push_back(std::move(pks));
+            break;
+        }
+        } // no default case, so the compiler can warn about missing cases
+    }
+    if (multi) {
+        if (order.empty() || order.size() > MAX_PUBKEYS_PER_MULTI_A) {
+            error = strprintf("Cannot have %u keys in multi_a; must have between 1 and %d keys, inclusive", order.size(), MAX_PUBKEYS_PER_MULTI_A);
+            return {};
+        } else if (threshold < 1) {
+            error = strprintf("Multisig threshold cannot be %d, must be at least 1", threshold);
+            return {};
+        } else if (threshold > order.size()) {
+            error = strprintf("Multisig threshold cannot be larger than the number of keys; threshold is %d but only %u keys specified", threshold, order.size());
+            return {};
+        }
+    }
+    // Make sure all vecs are of the same length, or exactly length 1. SHRINCS keys are never
+    // multipath: every expanded leaf shares them.
+    for (auto& vec : ec_keys) {
+        if (vec.size() == 1) {
+            for (size_t i = 1; i < max_providers_len; ++i) {
+                vec.emplace_back(vec.at(0)->Clone());
+            }
+        } else if (vec.size() != max_providers_len) {
+            error = strprintf("%s: Multipath derivation paths have mismatched lengths", prefix);
+            return {};
+        }
+    }
+    std::vector<std::unique_ptr<DescriptorImpl>> ret;
+    for (size_t i = 0; i < max_providers_len; ++i) {
+        std::vector<std::unique_ptr<PubkeyProvider>> pubs;
+        pubs.reserve(ec_keys.size());
+        for (auto& vec : ec_keys) {
+            pubs.emplace_back(std::move(vec.at(i)));
+        }
+        ret.emplace_back(std::make_unique<PQLeafDescriptor>(threshold, sorted, std::move(pubs), shrincs_keys, order));
+    }
+    return ret;
+}
+
 /** Parse a script in a particular context. */
 // NOLINTNEXTLINE(misc-no-recursion)
 std::vector<std::unique_ptr<DescriptorImpl>> ParseScript(uint32_t& key_exp_index, std::span<const char>& sp, ParseScriptContext ctx, FlatSigningProvider& out, std::string& error)
 {
     using namespace script;
-    Assume(ctx == ParseScriptContext::TOP || ctx == ParseScriptContext::P2SH || ctx == ParseScriptContext::P2WSH || ctx == ParseScriptContext::P2TR);
+    Assume(ctx == ParseScriptContext::TOP || ctx == ParseScriptContext::P2SH || ctx == ParseScriptContext::P2WSH || ctx == ParseScriptContext::P2TR || ctx == ParseScriptContext::P2MR);
     std::vector<std::unique_ptr<DescriptorImpl>> ret;
     auto expr = Expr(sp);
+    if (ctx == ParseScriptContext::P2MR) {
+        // A pk(), multi_a() or sortedmulti_a() leaf that names a SHRINCS key is a leaf version
+        // 0xc2 leaf. Every other leaf of mr() is parsed below, exactly as a leaf of tr().
+        std::span<const char> args{expr};
+        const bool pk{Func("pk", args)};
+        const bool multi_a{!pk && Func("multi_a", args)};
+        const bool sortedmulti_a{!pk && !multi_a && Func("sortedmulti_a", args)};
+        if ((pk || multi_a || sortedmulti_a) && LeafArgsHaveShrincsKey(args, /*multi=*/!pk)) {
+            return ParsePQLeaf(key_exp_index, args, /*multi=*/!pk, /*sorted=*/sortedmulti_a, out, error);
+        }
+    }
     if (Func("pk", expr)) {
         auto pubkeys = ParsePubkey(key_exp_index, expr, ctx, out, error);
         if (pubkeys.empty()) {
@@ -2385,7 +3005,7 @@ std::vector<std::unique_ptr<DescriptorImpl>> ParseScript(uint32_t& key_exp_index
             return {};
         }
         for (auto& pubkey : pubkeys) {
-            ret.emplace_back(std::make_unique<PKDescriptor>(std::move(pubkey), ctx == ParseScriptContext::P2TR));
+            ret.emplace_back(std::make_unique<PKDescriptor>(std::move(pubkey), ctx == ParseScriptContext::P2TR || ctx == ParseScriptContext::P2MR));
         }
         return ret;
     }
@@ -2419,7 +3039,7 @@ std::vector<std::unique_ptr<DescriptorImpl>> ParseScript(uint32_t& key_exp_index
     const bool multi_a = !(multi || sortedmulti) && Func("multi_a", expr);
     const bool sortedmulti_a = !(multi || sortedmulti || multi_a) && Func("sortedmulti_a", expr);
     if (((ctx == ParseScriptContext::TOP || ctx == ParseScriptContext::P2SH || ctx == ParseScriptContext::P2WSH) && (multi || sortedmulti)) ||
-        (ctx == ParseScriptContext::P2TR && (multi_a || sortedmulti_a))) {
+        ((ctx == ParseScriptContext::P2TR || ctx == ParseScriptContext::P2MR) && (multi_a || sortedmulti_a))) {
         auto threshold = Expr(expr);
         uint32_t thres;
         std::vector<std::vector<std::unique_ptr<PubkeyProvider>>> providers; // List of multipath expanded pubkeys
@@ -2505,7 +3125,7 @@ std::vector<std::unique_ptr<DescriptorImpl>> ParseScript(uint32_t& key_exp_index
         error = "Can only have multi/sortedmulti at top level, in sh(), or in wsh()";
         return {};
     } else if (multi_a || sortedmulti_a) {
-        error = "Can only have multi_a/sortedmulti_a inside tr()";
+        error = "Can only have multi_a/sortedmulti_a inside tr() or mr()";
         return {};
     }
     if ((ctx == ParseScriptContext::TOP || ctx == ParseScriptContext::P2SH) && Func("wpkh", expr)) {
@@ -2677,6 +3297,80 @@ std::vector<std::unique_ptr<DescriptorImpl>> ParseScript(uint32_t& key_exp_index
         error = "Can only have rawtr at top level";
         return {};
     }
+    if (ctx == ParseScriptContext::TOP && Func("mr", expr)) {
+        std::vector<std::vector<std::unique_ptr<DescriptorImpl>>> subscripts; //!< list of multipath expanded script subexpressions
+        std::vector<int> depths; //!< depth in the tree of each subexpression (same length subscripts)
+        size_t max_providers_len{1};
+        if (expr.empty()) {
+            error = "mr(): the tree must have at least two leaves";
+            return {};
+        }
+        /** The path from the top of the tree to what we're currently processing, as in tr().
+         * branches[i] == false: left branch in the i'th step from the top; true: right branch.
+         */
+        std::vector<bool> branches;
+        do {
+            while (Const("{", expr)) {
+                branches.push_back(false);
+                if (branches.size() > TAPROOT_CONTROL_MAX_NODE_COUNT) {
+                    error = strprintf("mr() supports at most %i nesting levels", TAPROOT_CONTROL_MAX_NODE_COUNT);
+                    return {};
+                }
+            }
+            auto sarg = Expr(expr);
+            subscripts.emplace_back(ParseScript(key_exp_index, sarg, ParseScriptContext::P2MR, out, error));
+            if (subscripts.back().empty()) return {};
+            max_providers_len = std::max(max_providers_len, subscripts.back().size());
+            depths.push_back(branches.size());
+            while (branches.size() && branches.back()) {
+                if (!Const("}", expr)) {
+                    error = strprintf("mr(): expected '}' after script expression");
+                    return {};
+                }
+                branches.pop_back();
+            }
+            if (branches.size() && !branches.back()) {
+                if (!Const(",", expr)) {
+                    error = strprintf("mr(): expected ',' after script expression");
+                    return {};
+                }
+                branches.back() = true;
+            }
+        } while (branches.size());
+        if (expr.size()) {
+            error = strprintf("mr(): expected ')' after script expression");
+            return {};
+        }
+        // BIP 360 does not run the script of a leaf at depth 0: anyone who has seen it can spend.
+        if (depths.size() < 2) {
+            error = "mr(): the tree must have at least two leaves";
+            return {};
+        }
+        assert(TaprootBuilder::ValidDepths(depths));
+
+        for (auto& vec : subscripts) {
+            if (vec.size() == 1) {
+                for (size_t i = 1; i < max_providers_len; ++i) {
+                    vec.emplace_back(vec.at(0)->Clone());
+                }
+            } else if (vec.size() != max_providers_len) {
+                error = strprintf("mr(): Multipath subscripts have mismatched lengths");
+                return {};
+            }
+        }
+        for (size_t i = 0; i < max_providers_len; ++i) {
+            std::vector<std::unique_ptr<DescriptorImpl>> this_subs;
+            this_subs.reserve(subscripts.size());
+            for (auto& subs : subscripts) {
+                this_subs.emplace_back(std::move(subs.at(i)));
+            }
+            ret.emplace_back(std::make_unique<MRDescriptor>(std::move(this_subs), depths));
+        }
+        return ret;
+    } else if (Func("mr", expr)) {
+        error = "Can only have mr at top level";
+        return {};
+    }
     if (ctx == ParseScriptContext::TOP && Func("unused", expr)) {
         // Check for only one expression, should not find commas, brackets, or parentheses
         auto arg = Expr(expr);
@@ -2714,15 +3408,15 @@ std::vector<std::unique_ptr<DescriptorImpl>> ParseScript(uint32_t& key_exp_index
     // Process miniscript expressions.
     {
         const auto script_ctx{ctx == ParseScriptContext::P2WSH ? miniscript::MiniscriptContext::P2WSH : miniscript::MiniscriptContext::TAPSCRIPT};
-        KeyParser parser(/*out = */&out, /* in = */nullptr, /* ctx = */script_ctx, key_exp_index);
+        KeyParser parser(/*out = */&out, /* in = */nullptr, /* ctx = */script_ctx, key_exp_index, /*p2mr=*/ctx == ParseScriptContext::P2MR);
         auto node = miniscript::FromString(std::string(expr.begin(), expr.end()), parser);
         if (parser.m_key_parsing_error != "") {
             error = std::move(parser.m_key_parsing_error);
             return {};
         }
         if (node) {
-            if (ctx != ParseScriptContext::P2WSH && ctx != ParseScriptContext::P2TR) {
-                error = "Miniscript expressions can only be used in wsh or tr.";
+            if (ctx != ParseScriptContext::P2WSH && ctx != ParseScriptContext::P2TR && ctx != ParseScriptContext::P2MR) {
+                error = "Miniscript expressions can only be used in wsh, tr or mr.";
                 return {};
             }
             if (!node->IsSane() || node->IsNotSatisfiable()) {
@@ -2991,21 +3685,41 @@ bool CheckChecksum(std::span<const char>& sp, bool require_checksum, std::string
     return true;
 }
 
+/** Remove SHRINCS extended private keys from a parse error (doc/p2mr-wallet/mr-descriptors.md).
+ *  Some errors quote part of the descriptor, such as an unknown function or an invalid key, and
+ *  errors end up in logs and support requests. Each "sprv" or "tspr", with every character after
+ *  it up to the next character that can end a key expression, becomes "<SHRINCS private key>".
+ *  This may hide more than a key, never less: a key string has none of those characters. */
+static void RedactShrincsKeys(std::string& error)
+{
+    static constexpr std::string_view KEY_END{"()[]{},/#'\" \f\n\r\t\v"};
+    static constexpr std::string_view PLACEHOLDER{"<SHRINCS private key>"};
+    size_t pos{0};
+    while (pos < error.size()) {
+        const size_t start{std::min(error.find("sprv", pos), error.find("tspr", pos))};
+        if (start == std::string::npos) break;
+        const size_t end{std::min(error.find_first_of(KEY_END, start), error.size())};
+        error.replace(start, end - start, PLACEHOLDER);
+        pos = start + PLACEHOLDER.size();
+    }
+}
+
 std::vector<std::unique_ptr<Descriptor>> Parse(std::string_view descriptor, FlatSigningProvider& out, std::string& error, bool require_checksum)
 {
     std::span<const char> sp{descriptor};
-    if (!CheckChecksum(sp, require_checksum, error)) return {};
-    uint32_t key_exp_index = 0;
-    auto ret = ParseScript(key_exp_index, sp, ParseScriptContext::TOP, out, error);
-    if (sp.empty() && !ret.empty()) {
-        std::vector<std::unique_ptr<Descriptor>> descs;
-        descs.reserve(ret.size());
-        for (auto& r : ret) {
-            descs.emplace_back(std::unique_ptr<Descriptor>(std::move(r)));
+    std::vector<std::unique_ptr<Descriptor>> descs;
+    if (CheckChecksum(sp, require_checksum, error)) {
+        uint32_t key_exp_index = 0;
+        auto ret = ParseScript(key_exp_index, sp, ParseScriptContext::TOP, out, error);
+        if (sp.empty() && !ret.empty()) {
+            descs.reserve(ret.size());
+            for (auto& r : ret) {
+                descs.emplace_back(std::unique_ptr<Descriptor>(std::move(r)));
+            }
         }
-        return descs;
     }
-    return {};
+    RedactShrincsKeys(error);
+    return descs;
 }
 
 std::string GetDescriptorChecksum(const std::string& descriptor)

@@ -102,8 +102,11 @@ FUZZ_TARGET(psbt)
         output_fill.FromSignatureData(sig_data);
 
         // FillSignatureData will not fill tap tree or internal key if the tree is empty or
-        // the key is not fully valid. These need to be cleared before checking for equivalence
-        if (output_mod.m_tap_tree.empty() || !output_mod.m_tap_internal_key.IsFullyValid()) {
+        // the key is not fully valid. These need to be cleared before checking for equivalence.
+        // The exception is the tree of a P2MR output (BIP 360), which has no internal key.
+        const bool p2mr_tree{!output_mod.m_tap_tree.empty() && output_mod.m_tap_internal_key.IsNull() &&
+                             output_mod.script.IsPayToMerkleRoot()};
+        if (!p2mr_tree && (output_mod.m_tap_tree.empty() || !output_mod.m_tap_internal_key.IsFullyValid())) {
             output_mod.m_tap_tree.clear();
             std::fill(output_mod.m_tap_internal_key.begin(), output_mod.m_tap_internal_key.end(), 0);
         }

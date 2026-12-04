@@ -84,6 +84,29 @@ void HidingSigningProvider::DeleteMuSig2Session(const uint256& session_id) const
     m_provider->DeleteMuSig2Session(session_id);
 }
 
+bool HidingSigningProvider::GetShrincsKey(const shrincs_hd::PubKey& pubkey, CPrivKey& seckey) const
+{
+    if (m_hide_secret) return false;
+    return m_provider->GetShrincsKey(pubkey, seckey);
+}
+
+bool HidingSigningProvider::GetShrincsKeyOrigin(const shrincs_hd::PubKey& pubkey, KeyOriginInfo& info) const
+{
+    if (m_hide_origin) return false;
+    return m_provider->GetShrincsKeyOrigin(pubkey, info);
+}
+
+bool HidingSigningProvider::GetShrincsExtKey(const uint256& id, shrincs_hd::ExtKey& key) const
+{
+    if (m_hide_secret) return false;
+    return m_provider->GetShrincsExtKey(id, key);
+}
+
+bool HidingSigningProvider::GetP2MRBuilder(const uint256& merkle_root, TaprootBuilder& builder) const
+{
+    return m_provider->GetP2MRBuilder(merkle_root, builder);
+}
+
 bool FlatSigningProvider::GetCScript(const CScriptID& scriptid, CScript& script) const { return LookupHelper(scripts, scriptid, script); }
 bool FlatSigningProvider::GetPubKey(const CKeyID& keyid, CPubKey& pubkey) const { return LookupHelper(pubkeys, keyid, pubkey); }
 bool FlatSigningProvider::GetKeyOrigin(const CKeyID& keyid, KeyOriginInfo& info) const
@@ -147,6 +170,11 @@ void FlatSigningProvider::DeleteMuSig2Session(const uint256& session_id) const
     musig2_secnonces->erase(session_id);
 }
 
+bool FlatSigningProvider::GetShrincsKey(const shrincs_hd::PubKey& pubkey, CPrivKey& seckey) const { return LookupHelper(shrincs_keys, pubkey, seckey); }
+bool FlatSigningProvider::GetShrincsKeyOrigin(const shrincs_hd::PubKey& pubkey, KeyOriginInfo& info) const { return LookupHelper(shrincs_origins, pubkey, info); }
+bool FlatSigningProvider::GetShrincsExtKey(const uint256& id, shrincs_hd::ExtKey& key) const { return LookupHelper(shrincs_ext_keys, id, key); }
+bool FlatSigningProvider::GetP2MRBuilder(const uint256& merkle_root, TaprootBuilder& builder) const { return LookupHelper(mr_trees, merkle_root, builder); }
+
 FlatSigningProvider& FlatSigningProvider::Merge(FlatSigningProvider&& b)
 {
     scripts.merge(b.scripts);
@@ -155,6 +183,10 @@ FlatSigningProvider& FlatSigningProvider::Merge(FlatSigningProvider&& b)
     origins.merge(b.origins);
     tr_trees.merge(b.tr_trees);
     aggregate_pubkeys.merge(b.aggregate_pubkeys);
+    shrincs_keys.merge(b.shrincs_keys);
+    shrincs_origins.merge(b.shrincs_origins);
+    shrincs_ext_keys.merge(b.shrincs_ext_keys);
+    mr_trees.merge(b.mr_trees);
     // We shouldn't be merging 2 different sessions, just overwrite with b's sessions.
     if (!musig2_secnonces) musig2_secnonces = b.musig2_secnonces;
     return *this;
@@ -355,6 +387,38 @@ bool MultiSigningProvider::GetTaprootBuilder(const XOnlyPubKey& output_key, Tapr
     return false;
 }
 
+bool MultiSigningProvider::GetShrincsKey(const shrincs_hd::PubKey& pubkey, CPrivKey& seckey) const
+{
+    for (const auto& provider: m_providers) {
+        if (provider->GetShrincsKey(pubkey, seckey)) return true;
+    }
+    return false;
+}
+
+bool MultiSigningProvider::GetShrincsKeyOrigin(const shrincs_hd::PubKey& pubkey, KeyOriginInfo& info) const
+{
+    for (const auto& provider: m_providers) {
+        if (provider->GetShrincsKeyOrigin(pubkey, info)) return true;
+    }
+    return false;
+}
+
+bool MultiSigningProvider::GetShrincsExtKey(const uint256& id, shrincs_hd::ExtKey& key) const
+{
+    for (const auto& provider: m_providers) {
+        if (provider->GetShrincsExtKey(id, key)) return true;
+    }
+    return false;
+}
+
+bool MultiSigningProvider::GetP2MRBuilder(const uint256& merkle_root, TaprootBuilder& builder) const
+{
+    for (const auto& provider: m_providers) {
+        if (provider->GetP2MRBuilder(merkle_root, builder)) return true;
+    }
+    return false;
+}
+
 /*static*/ TaprootBuilder::NodeInfo TaprootBuilder::Combine(NodeInfo&& a, NodeInfo&& b)
 {
     NodeInfo ret;
@@ -495,6 +559,29 @@ TaprootSpendData TaprootBuilder::GetSpendData() const
             }
             spd.scripts[{leaf.script, leaf.leaf_version}].insert(std::move(control_block));
         }
+    }
+    return spd;
+}
+
+uint256 TaprootBuilder::GetMerkleRoot() const
+{
+    assert(IsComplete() && m_branch.size() == 1);
+    return m_branch[0]->hash;
+}
+
+TaprootSpendData TaprootBuilder::GetP2MRSpendData() const
+{
+    assert(IsComplete() && m_branch.size() == 1);
+    TaprootSpendData spd;
+    spd.merkle_root = m_branch[0]->hash;
+    for (const auto& leaf : m_branch[0]->leaves) {
+        std::vector<unsigned char> control_block(P2MR_CONTROL_BASE_SIZE + TAPROOT_CONTROL_NODE_SIZE * leaf.merkle_branch.size());
+        // BIP 360: the low bit of the control byte is always 1, as P2MR has no parity to carry.
+        control_block[0] = leaf.leaf_version | 1;
+        for (size_t i = 0; i < leaf.merkle_branch.size(); ++i) {
+            std::copy(leaf.merkle_branch[i].begin(), leaf.merkle_branch[i].end(), control_block.begin() + P2MR_CONTROL_BASE_SIZE + TAPROOT_CONTROL_NODE_SIZE * i);
+        }
+        spd.scripts[{leaf.script, leaf.leaf_version}].insert(std::move(control_block));
     }
     return spd;
 }

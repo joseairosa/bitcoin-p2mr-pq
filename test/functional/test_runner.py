@@ -120,6 +120,7 @@ BASE_SCRIPTS = [
     # vv Tests less than 60s vv
     'feature_p2mr_pq.py',
     'feature_p2mr_pq_devnet.py',
+    'rpc_p2mr_wallet.py',
     'rpc_psbt.py',
     'wallet_fundrawtransaction.py',
     'wallet_bumpfee.py',

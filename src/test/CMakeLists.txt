@@ -76,7 +76,9 @@ add_executable(test_bitcoin
   node_init_tests.cpp
   node_warnings_tests.cpp
   orphanage_tests.cpp
+  p2mr_descriptor_tests.cpp
   p2mr_pq_tests.cpp
+  p2mr_psbt_tests.cpp
   pcp_tests.cpp
   peerman_tests.cpp
   pmt_tests.cpp
@@ -103,6 +105,7 @@ add_executable(test_bitcoin
   serfloat_tests.cpp
   serialize_tests.cpp
   settings_tests.cpp
+  shrincs_derivation_tests.cpp
   shrincs_signer_tests.cpp
   shrincs_tests.cpp
   sighash_tests.cpp
@@ -155,7 +158,10 @@ target_json_data_sources(test_bitcoin
   data/blockfilters.json
   data/key_io_invalid.json
   data/key_io_valid.json
+  data/p2mr_descriptors.json
+  data/p2mr_psbt.json
   data/script_tests.json
+  data/shrincs_derivation.json
   data/shrincs_vectors.json
   data/sighash.json
   data/siphash.json

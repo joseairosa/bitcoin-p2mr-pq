@@ -19,6 +19,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -47,6 +48,9 @@ public:
     virtual std::vector<uint8_t> CreateMuSig2Nonce(const SigningProvider& provider, const CPubKey& aggregate_pubkey, const CPubKey& script_pubkey, const CPubKey& part_pubkey, const uint256* leaf_hash, const uint256* merkle_root, SigVersion sigversion, const SignatureData& sigdata) const =0;
     virtual bool CreateMuSig2PartialSig(const SigningProvider& provider, uint256& partial_sig, const CPubKey& aggregate_pubkey, const CPubKey& script_pubkey, const CPubKey& part_pubkey, const uint256* leaf_hash, const std::vector<std::pair<uint256, bool>>& tweaks, SigVersion sigversion, const SignatureData& sigdata) const =0;
     virtual bool CreateMuSig2AggregateSig(const std::vector<CPubKey>& participants, std::vector<uint8_t>& sig, const CPubKey& aggregate_pubkey, const CPubKey& script_pubkey, const uint256* leaf_hash, const std::vector<std::pair<uint256, bool>>& tweaks, SigVersion sigversion, const SignatureData& sigdata) const =0;
+    /** Create a signature for a key in a leaf version 0xc2 script. flagged_key is the algorithm
+     *  flag and the public key, as in the script. A SHRINCS signature is always stateless. */
+    virtual bool CreatePQSig(const SigningProvider& provider, std::vector<unsigned char>& sig, std::span<const unsigned char> flagged_key, const uint256& leaf_hash) const { return false; }
 };
 
 /** A signature creator for transactions. */
@@ -59,7 +63,7 @@ class MutableTransactionSignatureCreator : public BaseSignatureCreator
     const MutableTransactionSignatureChecker checker;
     const PrecomputedTransactionData* m_txdata;
 
-    std::optional<uint256> ComputeSchnorrSignatureHash(const uint256* leaf_hash, SigVersion sigversion) const;
+    std::optional<uint256> ComputeSchnorrSignatureHash(const uint256* leaf_hash, SigVersion sigversion, uint8_t key_version = 0) const;
 
 public:
     MutableTransactionSignatureCreator(const CMutableTransaction& tx LIFETIMEBOUND, unsigned int input_idx, const CAmount& amount, const SignOptions& options);
@@ -70,6 +74,7 @@ public:
     std::vector<uint8_t> CreateMuSig2Nonce(const SigningProvider& provider, const CPubKey& aggregate_pubkey, const CPubKey& script_pubkey, const CPubKey& part_pubkey, const uint256* leaf_hash, const uint256* merkle_root, SigVersion sigversion, const SignatureData& sigdata) const override;
     bool CreateMuSig2PartialSig(const SigningProvider& provider, uint256& partial_sig, const CPubKey& aggregate_pubkey, const CPubKey& script_pubkey, const CPubKey& part_pubkey, const uint256* leaf_hash, const std::vector<std::pair<uint256, bool>>& tweaks, SigVersion sigversion, const SignatureData& sigdata) const override;
     bool CreateMuSig2AggregateSig(const std::vector<CPubKey>& participants, std::vector<uint8_t>& sig, const CPubKey& aggregate_pubkey, const CPubKey& script_pubkey, const uint256* leaf_hash, const std::vector<std::pair<uint256, bool>>& tweaks, SigVersion sigversion, const SignatureData& sigdata) const override;
+    bool CreatePQSig(const SigningProvider& provider, std::vector<unsigned char>& sig, std::span<const unsigned char> flagged_key, const uint256& leaf_hash) const override;
 };
 
 /** A signature checker that accepts all signatures */
@@ -113,6 +118,11 @@ struct SignatureData {
     std::map<std::pair<CPubKey, uint256>, std::map<CPubKey, std::vector<uint8_t>>> musig2_pubnonces;
     //! Mapping from pair of MuSig2 aggregate pubkey, and tapleaf hash to map of MuSig2 participant pubkeys to MuSig2 partial signature
     std::map<std::pair<CPubKey, uint256>, std::map<CPubKey, uint256>> musig2_partial_sigs;
+    //! Signatures of flagged keys other than BIP 340 keys (SHRINCS) in leaf version 0xc2 scripts, by
+    //! (algorithm flag || public key, leaf hash). BIP 340 keys in 0xc2 leaves use taproot_script_sigs.
+    std::map<std::pair<std::vector<unsigned char>, uint256>, std::vector<unsigned char>> pq_script_sigs;
+    //! Flagged keys other than BIP 340 keys, with the leaf hashes they appear in and their origins.
+    std::map<std::vector<unsigned char>, std::pair<std::set<uint256>, KeyOriginInfo>> pq_misc_pubkeys;
 
     SignatureData() = default;
     explicit SignatureData(const CScript& script) : scriptSig(script) {}

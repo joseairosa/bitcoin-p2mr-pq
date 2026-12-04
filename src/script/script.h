@@ -555,6 +555,8 @@ public:
     bool IsWitnessProgram(int& version, std::vector<unsigned char>& program) const;
 
     bool IsPayToTaproot() const;
+    /** BIP 360 P2MR: OP_2 and a 32-byte push (the script tree's Merkle root). */
+    bool IsPayToMerkleRoot() const;
 
     /** Called by IsStandardTx and P2SH/BIP62 VerifyScript (which makes it consensus-critical). */
     bool IsPushOnly(const_iterator pc) const;

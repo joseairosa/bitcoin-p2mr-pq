@@ -61,6 +61,21 @@ CScript GetScriptForRawPubKey(const CPubKey& pubkey);
  *  The keyspans refer to bytes in the passed script. */
 std::optional<std::pair<int, std::vector<std::span<const unsigned char>>>> MatchMultiA(const CScript& script LIFETIMEBOUND);
 
+/** A leaf version 0xc2 script made by an mr() descriptor leaf (doc/p2mr-wallet/mr-descriptors.md):
+ *  pk(K) is "<K*> OP_CHECKSIG", and (sorted)multi_a(k,K1,...,Kn) is
+ *  "<K1*> OP_CHECKSIG <K2*> OP_CHECKSIGADD ... <Kn*> OP_CHECKSIGADD <k> OP_NUMEQUAL".
+ *  Each K* is an algorithm flag and a public key: 0x01 and 48 bytes (SHRINCS), or 0x02 and
+ *  32 bytes (BIP 340). */
+struct PQLeafMatch {
+    bool multi{false};  //!< multi_a form (pk form otherwise)
+    int threshold{1};
+    std::vector<std::span<const unsigned char>> keys; //!< flag and public key, into the script
+};
+
+/** Match a leaf version 0xc2 script of the forms above. Keys must be direct pushes and the
+ *  threshold a minimal push, as the descriptors write them. */
+std::optional<PQLeafMatch> MatchPQLeaf(const CScript& script LIFETIMEBOUND);
+
 /** Generate a multisig script. */
 CScript GetScriptForMultisig(int nRequired, const std::vector<CPubKey>& keys);
 

@@ -12,6 +12,7 @@
 #include <pubkey.h>
 #include <script/keyorigin.h>
 #include <script/script.h>
+#include <script/shrincs_derivation.h>
 #include <sync.h>
 #include <uint256.h>
 
@@ -147,6 +148,12 @@ public:
     static bool ValidDepths(const std::vector<int>& depths);
     /** Compute spending data (after Finalize()). */
     TaprootSpendData GetSpendData() const;
+    /** The Merkle root of a complete tree with at least one leaf. */
+    uint256 GetMerkleRoot() const;
+    /** Spending data for a BIP 360 P2MR output with this tree (IsComplete(), at least one
+     *  leaf, no Finalize() needed). P2MR has no internal key: each control block is the
+     *  control byte (leaf version | 1) and the Merkle path, and internal_key stays null. */
+    TaprootSpendData GetP2MRSpendData() const;
     /** Returns a vector of tuples representing the depth, leaf version, and script */
     std::vector<std::tuple<uint8_t, uint8_t, std::vector<unsigned char>>> GetTreeTuples() const;
     /** Returns true if there are any tapscripts */
@@ -181,6 +188,14 @@ public:
     virtual void SetMuSig2SecNonce(const uint256& id, MuSig2SecNonce&& nonce) const {}
     virtual std::optional<std::reference_wrapper<MuSig2SecNonce>> GetMuSig2SecNonce(const uint256& session_id) const { return std::nullopt; }
     virtual void DeleteMuSig2Session(const uint256& session_id) const {}
+    /** The 82-byte secret key of a SHRINCS public key in a P2MR leaf (doc/p2mr-wallet). */
+    virtual bool GetShrincsKey(const shrincs_hd::PubKey& pubkey, CPrivKey& seckey) const { return false; }
+    /** The derivation origin of a SHRINCS public key. */
+    virtual bool GetShrincsKeyOrigin(const shrincs_hd::PubKey& pubkey, KeyOriginInfo& info) const { return false; }
+    /** A node of the SHRINCS derivation tree, by shrincs_hd::ExtKey::GetID(). */
+    virtual bool GetShrincsExtKey(const uint256& id, shrincs_hd::ExtKey& key) const { return false; }
+    /** The script tree of the BIP 360 P2MR output with this Merkle root. */
+    virtual bool GetP2MRBuilder(const uint256& merkle_root, TaprootBuilder& builder) const { return false; }
 
     bool GetKeyByXOnly(const XOnlyPubKey& pubkey, CKey& key) const
     {
@@ -229,6 +244,10 @@ public:
     void SetMuSig2SecNonce(const uint256& id, MuSig2SecNonce&& nonce) const override;
     std::optional<std::reference_wrapper<MuSig2SecNonce>> GetMuSig2SecNonce(const uint256& session_id) const override;
     void DeleteMuSig2Session(const uint256& session_id) const override;
+    bool GetShrincsKey(const shrincs_hd::PubKey& pubkey, CPrivKey& seckey) const override;
+    bool GetShrincsKeyOrigin(const shrincs_hd::PubKey& pubkey, KeyOriginInfo& info) const override;
+    bool GetShrincsExtKey(const uint256& id, shrincs_hd::ExtKey& key) const override;
+    bool GetP2MRBuilder(const uint256& merkle_root, TaprootBuilder& builder) const override;
 };
 
 struct FlatSigningProvider final : public SigningProvider
@@ -240,6 +259,10 @@ struct FlatSigningProvider final : public SigningProvider
     std::map<XOnlyPubKey, TaprootBuilder> tr_trees; /** Map from output key to Taproot tree (which can then make the TaprootSpendData */
     std::map<CPubKey, std::vector<CPubKey>> aggregate_pubkeys; /** MuSig2 aggregate pubkeys */
     std::map<uint256, MuSig2SecNonce>* musig2_secnonces{nullptr};
+    std::map<shrincs_hd::PubKey, CPrivKey> shrincs_keys; /** SHRINCS secret keys, by public key */
+    std::map<shrincs_hd::PubKey, KeyOriginInfo> shrincs_origins; /** SHRINCS key origins, by public key */
+    std::map<uint256, shrincs_hd::ExtKey> shrincs_ext_keys; /** SHRINCS derivation nodes, by ExtKey::GetID() */
+    std::map<uint256, TaprootBuilder> mr_trees; /** BIP 360 P2MR script trees, by Merkle root */
 
     bool GetCScript(const CScriptID& scriptid, CScript& script) const override;
     bool GetPubKey(const CKeyID& keyid, CPubKey& pubkey) const override;
@@ -253,6 +276,10 @@ struct FlatSigningProvider final : public SigningProvider
     void SetMuSig2SecNonce(const uint256& id, MuSig2SecNonce&& nonce) const override;
     std::optional<std::reference_wrapper<MuSig2SecNonce>> GetMuSig2SecNonce(const uint256& session_id) const override;
     void DeleteMuSig2Session(const uint256& session_id) const override;
+    bool GetShrincsKey(const shrincs_hd::PubKey& pubkey, CPrivKey& seckey) const override;
+    bool GetShrincsKeyOrigin(const shrincs_hd::PubKey& pubkey, KeyOriginInfo& info) const override;
+    bool GetShrincsExtKey(const uint256& id, shrincs_hd::ExtKey& key) const override;
+    bool GetP2MRBuilder(const uint256& merkle_root, TaprootBuilder& builder) const override;
 
     FlatSigningProvider& Merge(FlatSigningProvider&& b) LIFETIMEBOUND;
 };
@@ -346,6 +373,10 @@ public:
     bool GetKey(const CKeyID& keyid, CKey& key) const override;
     bool GetTaprootSpendData(const XOnlyPubKey& output_key, TaprootSpendData& spenddata) const override;
     bool GetTaprootBuilder(const XOnlyPubKey& output_key, TaprootBuilder& builder) const override;
+    bool GetShrincsKey(const shrincs_hd::PubKey& pubkey, CPrivKey& seckey) const override;
+    bool GetShrincsKeyOrigin(const shrincs_hd::PubKey& pubkey, KeyOriginInfo& info) const override;
+    bool GetShrincsExtKey(const uint256& id, shrincs_hd::ExtKey& key) const override;
+    bool GetP2MRBuilder(const uint256& merkle_root, TaprootBuilder& builder) const override;
 };
 
 #endif // BITCOIN_SCRIPT_SIGNINGPROVIDER_H

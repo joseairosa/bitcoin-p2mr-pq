@@ -1,0 +1,536 @@
+{
+ "comment": "SHRINCS key derivation, doc/p2mr-wallet/shrincs-derivation.md. Made by contrib/p2mr-wallet/gen_vectors.py from test/functional/test_framework/p2mr_wallet.py.",
+ "structure": "001f",
+ "valid": [
+  {
+   "comment": "BIP 39 vector 1 with passphrase TREZOR",
+   "seed": "c55257c360c07c72029aebc1b53c05ed0362ada38ead3e3e9efa3708e53495531f09a6987599d18264c1e1c92f2cf141630c7a3c4ab7c81b2f001698e7463b04",
+   "nodes": [
+    {
+     "path": "m",
+     "depth": 0,
+     "child_number": 0,
+     "parent_fingerprint": "00000000",
+     "k": "8386e1400fe2bd94cefcaf514c1ebed52786f100250d8b08a65b8e39d99b248a",
+     "c": "2083e3ffc39f8489a461646ef3178a46c84b67224988014210e347e4a3fc5a04",
+     "fingerprint": "cdb85a07",
+     "sprv": "sprvQrG4XL4Pseaf7s5jLtoAe3sPW81Miiw3VZYk4H6DcfnkHHXL1TMkd8tX5JgzhJASwhqVhmGF2arEhMM1y1QQWeGu1FcCWyQXN6jFnorciMX",
+     "tspr": "tsprP9MRkTBn4ybcD57jB95FX72ejxFE3uxhUY2E9yzkAzXKmLsrsFx4LgSGrAsA3YoPtgXe8ch7DoSKksrySfJsKXxxDH6sSnMMhkRTcSjgjeL",
+     "keygen_seed": "4d282dec6649b2d8dbaf77dd085302298bca2889b7e8bee7703fe560f8603919b92f2e5894ffa286a6bcbec6cca58a7b"
+    },
+    {
+     "path": "m/0h",
+     "depth": 1,
+     "child_number": 2147483648,
+     "parent_fingerprint": "cdb85a07",
+     "k": "666121cd91ceb29139be9a7b48ad3245c6ca3d0ad841b5da7863966f37ee2047",
+     "c": "01d3e02d59768078979ab2c2ceb001a36dfc60a18943bf468e984586bdc07bc3",
+     "fingerprint": "7bc263f5",
+     "sprv": "sprvQueu26iQcz3xi4ScZTKwqywb9CYe4QdTaj6ZjvnEP8JGDDA3GCpSBaaGDBFm1BFd18pHRiZ6CHDjxBHb3gAfnqufjwBUDef8JBvJdrhsBPA",
+     "tspr": "tsprPCkGFDqnpK4uoGUcPhc2j36rP2nWPbf7Zha3qdgkwT2qhGWa81Qju881z3RvMRtZx7WRrZyxPVoq1hoYXL58bjbiwxg99TbxdqcWTZz4hf8",
+     "keygen_seed": "699a66919f60d5a420761346334819ccaaa0e75eeab3234acb74e4eb747703cae1ea376c817c21ba0e05c20014f1aa0d"
+    },
+    {
+     "path": "m/360h",
+     "depth": 1,
+     "child_number": 2147484008,
+     "parent_fingerprint": "cdb85a07",
+     "k": "197623a7ba2897bfb07321229d453eaaa6646456df80bb01d230e93f6401a186",
+     "c": "14b3561c8102e3604ff5faed004c359a38636e6294501c1e022c11ec2df0d5d9",
+     "fingerprint": "111dae20",
+     "sprv": "sprvQueu26iQcz4EXo7c77dZKRrKkbVsD9YPVtFqFRSxyEGj9LVVhPEb3r8CmVE6eTTLiKXghSi8mf9XBJ8xqT5G8m7yLS7Yp2UjjNSU8PUX8GY",
+     "tspr": "tsprPCkGFDqnpK5Bd19bwMueCV1azRjjYLa3UrjKM8MVXZ1JdPr2ZBptmPfxYMQFzi6HfJDq8J8zxsjcEpevK6yiwep2YTcDjqRa528fx3jYoAB",
+     "keygen_seed": "36b57f19f44d25ffe880a077239a3f31155e70dc37566ccf137a42a7fd4a1ff68506a2b4b1ebef41d8ea59a359051240"
+    },
+    {
+     "path": "m/360h/1h",
+     "depth": 2,
+     "child_number": 2147483649,
+     "parent_fingerprint": "111dae20",
+     "k": "28f98cbf7b3d5b15a5abf8fa900f21953ff19c9960b7baeef7f0a02e7ada3a00",
+     "c": "73e85ac976525a81c4a78f92c4b706b8654df97c9e71a472d87fa45efedd8614",
+     "fingerprint": "74447e21",
+     "sprv": "sprvQv9dT1eoSXwgmBoWRn8sGG6bvmr1Cz5G9famtP8jx9EXqz69Srh7umEzRR7zKyenRduWxXnAB3o5vkJnGh1jNaW3mU3H7VoZxWQMd75nbH6",
+     "tspr": "tsprPDEzg8nBdrxdrPqWG2Qx9KFsAc5sYB6v8e4Fz63GWTy7L3SgJfHRdJnkCHJ9gEHjNcbfPPD2NGPAzGpjkLvCBUC6yVXx3JkQJA6ZSpxMDG9",
+     "keygen_seed": "accd69b1d77f9425b744cf9deb278ae5d84b663a2635a0d5176810edcc40b88b964a455d334bb4907146bb87ee487f7d"
+    },
+    {
+     "path": "m/360h/1h/0h",
+     "depth": 3,
+     "child_number": 2147483648,
+     "parent_fingerprint": "74447e21",
+     "k": "593a629766f8486043c56707c75cfa7a7a70190ee243ae15819bc4c4ff14079c",
+     "c": "d4ea282ea9a7b508e039c4b1317ac5d96dda7b49c33112cce415a5344f249574",
+     "fingerprint": "338d968c",
+     "sprv": "sprvQxm2vy9i5g4H54XB7391wnv99vMt3ZkKZHjbxkWZ8WUABEewVr9R7ExyX6Y8svyMGRymsHJzttXPmV3ztpYHWiQAsH3jWJYWfpB29NrVJy5",
+     "tspr": "tsprPFrQA6H6H15EAGZAwHR6pr5QPkbkNkmyYGD64TR5gqCjfJ1UMejipnWjHxiJEBcJDQfvJ8js677Uq1ZxNUSkKc6E5JYQS7VM1TsDxzinhSS",
+     "keygen_seed": "e176921bdc9ae52a468ca2c3c28b75db0b6795d3d735fc267bf4c055752240e847fe2b2b1f80ddfa9d8b863e05b460a2"
+    },
+    {
+     "path": "m/360h/1h/0h/0h",
+     "depth": 4,
+     "child_number": 2147483648,
+     "parent_fingerprint": "338d968c",
+     "k": "504bcb43aff941bbb2c75825a5ae1d5150b14b7f4b1a93b8800aea4ff7e79a0b",
+     "c": "bd79c91e6ae91cadc2d54d1e68d60256ab798e2392cc624bea60fc54948afa50",
+     "fingerprint": "adafe1a8",
+     "sprv": "sprvQzAafBJ8TpkaiHJ3rt2XwCZ5FzuvtPCWCd3kbNGHAxuyJU6iQAvWvEKuzy3yFJnu9zyRZUcYWjqxM2fZ2XaTpgXBu8BLtUGGZ1YzcKqRtHW",
+     "tspr": "tsprPHFwtJRWf9mXoVL3h8JcpFiLVq9oDaEABbXEh5AojHeYnXTFFyWpdmsfmqE8bZRr6yfZzL3QhxS3QZBWWBUvdaDF79g1pHD6tfFCRzV5f4y",
+     "keygen_seed": "9bbf0ab060df93ab55870f302779c1c1df2b4205572ce37124d2ed199640f16fed7772476e7595454f92af9cca42c263"
+    },
+    {
+     "path": "m/360h/1h/0h/0h/0h",
+     "depth": 5,
+     "child_number": 2147483648,
+     "parent_fingerprint": "adafe1a8",
+     "k": "7d0f2f51b9123fdc2e42623d345985a07721f64a38934bbb325a6a050ecc7dae",
+     "c": "483bf0d2dd15afccb2b1fb9984fd401f8fd04e444bbaf16f5035f755231c583d",
+     "fingerprint": "f3aab920",
+     "sprv": "sprvR2wnQKFNxecrEizCBFnp2VqEBNSp2sBqAnnhfxxscbPM9LzvXhUHWkxrBtNUgPT7cifmsuC9UihmFKaZsSu4baACqPXbmgRAdq3B1gL7xQp",
+     "tspr": "tsprPL39dSNm9ydoKw2C1W4tuYzVRCggN4DV9mGBmfsQAv7vdQMTPW4bEJWbxkYe2e64ZhMvJkd1fwHrJr6XM6oXQTrG3R2GhVMzyUjNqLmpULN",
+     "keygen_seed": "f2e01ee63520f7f83888c4216e51a2d68d7e559f8f96cf7065b7c212bf0872d398bc2eaaad1909d8b65117ce1986daf4"
+    },
+    {
+     "path": "m/360h/1h/0h/0h/1h",
+     "depth": 5,
+     "child_number": 2147483649,
+     "parent_fingerprint": "adafe1a8",
+     "k": "32990a6fff784c6be5a6e1a192001975c818cf7d588ef85e61fe0d2db1140f4f",
+     "c": "cbd673140979a9163b73890ad62c9f82c3b1f48618fc9359dee640655b9c6b9b",
+     "fingerprint": "e18a6915",
+     "sprv": "sprvR2wnQKFNxecrJaor2G91eHcTnKVK6Gg6h7whUp4Kx4rCXTjMDzcThEwc4YhdEkmshsk4yKo3G8WTWhZ32LWysfWNe5fHR5sAdhCbAXhZJLw",
+     "tspr": "tsprPL39dSNm9ydoPnqqrWR6XLmj29jBRThkg6RBaWxrWPan1X5t5oCmQnVMqQsnb1QperSDQBDuTM6YaE4zVzRSgZCRr79xLtozyLtnzDE1WH4",
+     "keygen_seed": "5e4b583806f1b3c9d4d5316a6b77c4e53286ba78b4d67268f082c805247fb51016bac0d43a2846ed19a84501d288c7ac"
+    },
+    {
+     "path": "m/360h/0h/0h/0h/0h",
+     "depth": 5,
+     "child_number": 2147483648,
+     "parent_fingerprint": "923e1306",
+     "k": "1ce06e5c1ea3855fd8b328e1f8cb3293f6781e3ca969f519badf3fda52540402",
+     "c": "04f1bc34a026d6403900453b4cfb8b38bb7c810b1ab0f00a3541d678b3c3cfcd",
+     "fingerprint": "2a58c29e",
+     "sprv": "sprvR2k5oqc7w82UVemHynFUnWdeV2aMZWgF1HiGtdJ2jG2Mr1eEPDRVPJSMzjpfqhHb424Q3gR2NYRrEhy2keWnszerz1gKaJXzoFDyn9AUeEH",
+     "tspr": "tsprPKqT2xjW8T3RaroHp2XZfZnuirpDthhtzGBkzLCZHakwL4zmF21o6qz7mbzqBwvXzzkYUXqtZm1wJEUzEJRFgtLvC3AzW7Uq8tvBbjPWL5U",
+     "keygen_seed": "eba1825b0c94a5de61ded669b44179624ddedd8a1618efb74df70bf39b532ba07d70a07344d7fc7a98092e93e73088bd"
+    },
+    {
+     "path": "m/2147483647h",
+     "depth": 1,
+     "child_number": 4294967295,
+     "parent_fingerprint": "cdb85a07",
+     "k": "1ba41cdc4632b972e0f977bcda683ffcdab137e7ab10fc72f6b51ec65d523cd8",
+     "c": "8d3db8849a03ecbf085bb2e89b1334e84f7c94794063df29135105d7312a1f1d",
+     "fingerprint": "1baaeba3",
+     "sprv": "sprvQueu26iYxeavsBQfJqS9nnHPCPpmY9u14snDCWtKdJVSen4SqbZhhTHqQtw8MvAC2t3Fwv379CcnfNzDwLkKon6LvoFZTcicrievLk7TJKM",
+     "tspr": "tsprPCkGFDqw9ybsxPSf95iEfqSeSE4dsLvf3rFhJDnrBdE28qQyhQA1QzqbBm7HiAo8yrjQNmTyLRCsiuWBQzencfnQ8pkEPRfTCNM8AU9fjLy",
+     "keygen_seed": "10b7785f3eee57221a40ae759f19996c34f6f171641b012b42656212f5c9d9e41537688ec92166fc201e1cb7edeec834"
+    },
+    {
+     "path": "m/0h/2147483647h/1h",
+     "depth": 3,
+     "child_number": 2147483649,
+     "parent_fingerprint": "22214b6e",
+     "k": "f6c287874476bf5344bca3ccf199369d46dae998c628d7c92f7e06c381621e2e",
+     "c": "f8e96f0a336ecee98285fab9cec9b3dcd4d6ae7796c2734fb06e5cedb770b305",
+     "fingerprint": "b6495e3c",
+     "sprv": "sprvQxA1ztahHeVJ29BHWcZH457AfWgYkbC1ptPzpgyWhvnmrpWGtveyP3Z7XnZTXjdpE5v8PuunY2wbSLMEMH22meg73RmS436PffUXsfoZ14Q",
+     "tspr": "tsprPFFPE1i5UyWF7MDHLrqMw8GRuLvR5nDforsUvPt3GFXMLsrokjFH6b6sJejcszGmB4cGpmLejFXgVrsBpvvVaYNAFTG6yr3E1KAjhQ5j59G",
+     "keygen_seed": "58dd7ac287940e773d7b9294bed0c4fe54ec273d95c36e9b7863434a90d186326fe1c269b074c00e80ac9ea2dfa8463a"
+    }
+   ],
+   "keys": [
+    {
+     "path": "m/360h/1h/0h/0h/0h",
+     "keygen_seed": "f2e01ee63520f7f83888c4216e51a2d68d7e559f8f96cf7065b7c212bf0872d398bc2eaaad1909d8b65117ce1986daf4",
+     "pubkey": "98bc2eaaad1909d8b65117ce1986daf44796740549031fced5d5bda79ab36774f0629f9c337be37ad4e11c2bb5c77623",
+     "seckey": "f2e01ee63520f7f83888c4216e51a2d68d7e559f8f96cf7065b7c212bf0872d398bc2eaaad1909d8b65117ce1986daf44796740549031fced5d5bda79ab36774001ff0629f9c337be37ad4e11c2bb5c77623"
+    },
+    {
+     "path": "m/360h/1h/0h/0h/1h",
+     "keygen_seed": "5e4b583806f1b3c9d4d5316a6b77c4e53286ba78b4d67268f082c805247fb51016bac0d43a2846ed19a84501d288c7ac",
+     "pubkey": "16bac0d43a2846ed19a84501d288c7ac3eb3f972df330f6aea6af7a3c0fb199b883c469f4641f9e36d8a42bf61718369",
+     "seckey": "5e4b583806f1b3c9d4d5316a6b77c4e53286ba78b4d67268f082c805247fb51016bac0d43a2846ed19a84501d288c7ac3eb3f972df330f6aea6af7a3c0fb199b001f883c469f4641f9e36d8a42bf61718369"
+    },
+    {
+     "path": "m/360h/1h/0h/0h/2h",
+     "keygen_seed": "2d66cb197f3631910cde5853a4c1585e8924da27a49cb8500aae50f1ce0c86c958db76a4606edda097e7c44f9d0e0f0d",
+     "pubkey": "58db76a4606edda097e7c44f9d0e0f0d54cf1bda6f400e2e0754bb4e5535fa3607bc69d706e433e06bf864470fd092e9",
+     "seckey": "2d66cb197f3631910cde5853a4c1585e8924da27a49cb8500aae50f1ce0c86c958db76a4606edda097e7c44f9d0e0f0d54cf1bda6f400e2e0754bb4e5535fa36001f07bc69d706e433e06bf864470fd092e9"
+    },
+    {
+     "path": "m/360h/1h/0h/1h/0h",
+     "keygen_seed": "2d53359caa690f88295c18ee6d54b245e5dba999157f205e2e6b4aafde165bec193ba39331292383038a1b590b0f0f07",
+     "pubkey": "193ba39331292383038a1b590b0f0f07ec8d49782af346fc1fc57c80ccfddd8480bb1c7579b5201ead193ec51b3822ef",
+     "seckey": "2d53359caa690f88295c18ee6d54b245e5dba999157f205e2e6b4aafde165bec193ba39331292383038a1b590b0f0f07ec8d49782af346fc1fc57c80ccfddd84001f80bb1c7579b5201ead193ec51b3822ef"
+    },
+    {
+     "path": "m/360h/1h/1h/0h/0h",
+     "keygen_seed": "1651aa94f57f18c1294f2555f66a97b1904ed6420f04dbe449e55d6b77c8c7c3292685b975abb87a9ec5675fccfcf575",
+     "pubkey": "292685b975abb87a9ec5675fccfcf575b8c47a3e9d16c1d14e434f07ae160a2c9b7ab3d4d75b2798f4fe6fbd0a89f3fd",
+     "seckey": "1651aa94f57f18c1294f2555f66a97b1904ed6420f04dbe449e55d6b77c8c7c3292685b975abb87a9ec5675fccfcf575b8c47a3e9d16c1d14e434f07ae160a2c001f9b7ab3d4d75b2798f4fe6fbd0a89f3fd"
+    }
+   ]
+  },
+  {
+   "comment": "BIP 32 vector 1",
+   "seed": "000102030405060708090a0b0c0d0e0f",
+   "nodes": [
+    {
+     "path": "m",
+     "depth": 0,
+     "child_number": 0,
+     "parent_fingerprint": "00000000",
+     "k": "c0183b775ce137cfebd972ea303312b0af16e971a6758aa9cab7647476a23b7a",
+     "c": "b118e4f553bc80ea2b6d5f8e5a0d2d5ee535b592fa7f9b8254fe16ca1ab86742",
+     "fingerprint": "0b0390be",
+     "sprv": "sprvQrG4XL4Pseaf9Ja5v9ZxKWhUBKVyMjHtvoFAfY1qv5DY9k6FzHpkXgdMB5WzwXpkgrZPUxxAvk54mdDGSggawpxaR9KpQtZ1Afr3JvxT8VJ",
+     "tspr": "tsprP9MRkTBn4ybcEWc5kPr3CZrjR9jqgvKYumiemEvNUPx7doSnr6R4FEB6wwhAHnThdqFXupP37xf9q9jDvLb3kieddApVLhVqWKYF8cEae1N",
+     "keygen_seed": "7f42e9b2bb706a1bea94b1b66ed3050a241bcb351f7c4ee9b0093afdc845663fe84a3710d887d493ee64515bad9c09bb"
+    },
+    {
+     "path": "m/0h",
+     "depth": 1,
+     "child_number": 2147483648,
+     "parent_fingerprint": "0b0390be",
+     "k": "1265cba3ea73cf0c0f63fe2f11cf7a4f4b8bb42fe498771c2fe709b3ed8d643f",
+     "c": "f2ca71c1dc3cf67e2b9ea61b9d7772d7c205a924619c68afd313f79682bb9bf3",
+     "fingerprint": "7f0057ac",
+     "sprv": "sprvQtDtiHH1FsXnUYv5aKGPj4u4erjp9yNXsf7v5S9sL6iwBBEqRB8x4cj82f6Cxh9jPzWchJ5DyqW3oAVcSy9ie9fZEm49yyeMQCmm1Zmimnu",
+     "tspr": "tsprPBKFwQQPTCYjZkx5QZYUc84KtgygVAQBrdbQB94PtRTWfEbNGyjFnAGsoXGNJwngLyCm89W6B468rh1Zvd4BT3McSnYpunbBjrTxqD6PpQC",
+     "keygen_seed": "1c2e400f5796e6ffa80b7ccf4d0abcf8d51b4bfcb69a647db8a04e95cb7e165dc3113ad7cd3680b66492d8a8f52e7261"
+    },
+    {
+     "path": "m/360h",
+     "depth": 1,
+     "child_number": 2147484008,
+     "parent_fingerprint": "0b0390be",
+     "k": "2136f5aa19420f208f526c8bb88161e3f357e18e4f79d82f6bcd88290a6c5801",
+     "c": "cd34bc6cf2212c8e3aa98191c946755ee030693f3d5e244d60c2dadb510e3196",
+     "fingerprint": "67090a77",
+     "sprv": "sprvQtDtiHH1FsY4HizBjRvRDVH7pxfsiWX4zA43nYvUMoRFxWRFP7CvkGG1VsRJTgnbHzQR3DM3u5Ka67bzWE7s6UGShWfjWDFezxV1XxrKKho",
+     "tspr": "tsprPBKFwQQPTCZ1Nw2BZgCW6YSP4nuk3hYiy8XXtFpzv89qSZmnEuoEToomGjbTowRYEy6ZU4mv6Huf9e7wyt2KuMxVuYAQS2CVLcBDMfbdaSZ",
+     "keygen_seed": "964145c0c86958b07ab15500d8ce45d429434ee8fdac1611a2b7292fd47ec1d2a9ec9fc03774a392de0190e216eb797f"
+    },
+    {
+     "path": "m/360h/1h",
+     "depth": 2,
+     "child_number": 2147483649,
+     "parent_fingerprint": "67090a77",
+     "k": "579f3ab73619e8793a349119d4deab55336404bfa760ca234ee4219ee226da4c",
+     "c": "fe6cc99514fa970114c49df75add86d60725f486735bdabf295954b84117e5d2",
+     "fingerprint": "94c4a502",
+     "sprv": "sprvQvnFtizxA2uSsM83Nx2oGZPH6bUBMrWh33mUvLkUbkff4dNWmtxBCjjruCunEGfLxUi2JdtmoE5udT21xQqVBH12xGr9jdURiMQbfKnmzvb",
+     "tspr": "tsprPDsd7r8LMMvPxZA3DCJt9cYYLRi3h3YM22Ey23f1A5QEYgj3dhYUvHHcg55waXJHuTQAjVKdzSfzgyXyS4jwzAh6AJLpfSRG416oV2RRzdZ",
+     "keygen_seed": "77b6b3fcbc921fd67c89dd3a7d722de7efed7db26b48a00e93ed01e03b06700781884840a73976879c9f52a03249b95a"
+    },
+    {
+     "path": "m/360h/1h/0h",
+     "depth": 3,
+     "child_number": 2147483648,
+     "parent_fingerprint": "94c4a502",
+     "k": "79d846777534c03f56c35697455a7f5a4b3c0764bde05b270c4b8995bb331d45",
+     "c": "9d68f25d878696f8b49dbdf11f1cd2d0723bb6e9dbeb574e09687636ebd5d68a",
+     "fingerprint": "1241137d",
+     "sprv": "sprvQxztYM5nMgYd5nqwWuWaE9E5DmEgAdJSc9edjcBJeyFbf4ACPVxZrTeCC1AwAtZfByMXZq1iGAymAXYgvDzCpX1WtFX75sGqd5JCbB5VcHL",
+     "tspr": "tsprPG6FmUDAZ1ZaAzswM9nf7CPLTbUYVpL6b887qK5qDHzB97WjFJYsa1BwxsM6X9Cc8x3fzgSaTPZrE44ePstfdQha6H1n1gDfxizQQsyqGAM",
+     "keygen_seed": "a33dfd4b877205e334f082a726184041447380bc32a7c9d0e5d11a3a996c98a035113860a708488be2157cdd44a88432"
+    },
+    {
+     "path": "m/360h/1h/0h/0h",
+     "depth": 4,
+     "child_number": 2147483648,
+     "parent_fingerprint": "1241137d",
+     "k": "de1dd57ce162ee17399c315e02ccfcc0b942b521a603fb838de94a1b0499573a",
+     "c": "edc3ceef31a2089ded48f0924b8ae3eb3f90e7073e422e758b34dcf8cada484c",
+     "fingerprint": "ee11e207",
+     "sprv": "sprvQyvPJyfZ9xi3qGKDm54KAetS6TwYiS4feovHjfZe7xTDTfcjFWKQrwfsXDc53yoDpHkbg5kvHNPboCe56cafE5r5uKT7n4G6sFbCz2zWmHR",
+     "tspr": "tsprPH1kY6nwMHizvUMDbKLQ3i3hLJBR3d6KdnPmqNUAgHBnwiyG7JuiaVDdJ5nEQESAmGSk6wBnUaygrjA2aGV82yY97LwnhsCwCuHQomsiMJo",
+     "keygen_seed": "f84f57cca6c2885a99524cea342cf382a837dfc7fe6064a17e6cb6ef68c085c478473ef9f52519274a12e0e7e8950e24"
+    },
+    {
+     "path": "m/360h/1h/0h/0h/0h",
+     "depth": 5,
+     "child_number": 2147483648,
+     "parent_fingerprint": "ee11e207",
+     "k": "c1e9aee0bce7a0bdf2467e5d15f611e22c2407c6f699a672776f7b662089f7e4",
+     "c": "5f93a0680d942cf9dd0f4b01f09be987aa5237e9cc6b5c91ef6f62b008c4efa3",
+     "fingerprint": "8ec01fb2",
+     "sprv": "sprvR3RELGHnNpWRjRuFHVdaCoc2XrsJr2fkZTHmHUU1uT8b8QTvi256TWVPE182x8Di4Fbucwr8aHxpcxZjpJZERfACeFPo8s1NM7QLMRVjFQN",
+     "tspr": "tsprPLWbZPRAa9XNpdwF7juf5rmHmh7BBDhQYRmFPBNYTmsAcTpTZpfQB438zsJCJNrf1EJ43oGzmWYugV5hHxThEYrFrGtU4fxCgm6YB3XcFpx",
+     "keygen_seed": "9e59208c787efe68c75306eaa6b4ac9acde46d43df3b8d8efad4c146a863217d17b1aa7dabe7fbfb2c3190e0fce3c63a"
+    },
+    {
+     "path": "m/360h/1h/0h/0h/1h",
+     "depth": 5,
+     "child_number": 2147483649,
+     "parent_fingerprint": "ee11e207",
+     "k": "f1ae28d360233c11a7784485cbf68c9abcc157c105549cf36c5e6157a30be044",
+     "c": "7e9a6e381866225dd37f1ea3da234c71ec256f97542ff4f3f9fc06ee0333f1bb",
+     "fingerprint": "d4271779",
+     "sprv": "sprvR3RELGHnNpWRnHeNDucCBmKVFc95B12sU1U2AgWVjd8iMzJ5z9nxuRXZNYzaqG7i5g5crS2sEcAsZesMpnWjUixKtVauutH4SrhMGLqiHDm",
+     "tspr": "tsprPLWbZPRAa9XNsVgN49tH4pUkVSNwWC4XSywWGPR2HwsHr3ecqxPGcy5K9RAkBWkf2emmHHTjRpkxdBPKJSRCHceP6X5aqhDtnWPZ64NBHJU",
+     "keygen_seed": "24ad8156afa2c1949931f5c224abfdc85c5fddd73d53b5601abd4c7ee7a7ecce8a378ac9578297b5bc19706f8fe5a950"
+    },
+    {
+     "path": "m/360h/0h/0h/0h/0h",
+     "depth": 5,
+     "child_number": 2147483648,
+     "parent_fingerprint": "4398152b",
+     "k": "5ad3cdd42afcf4e9d5e8b89dc954a0eff9f42ecbe279835b32ba3af149f2de19",
+     "c": "03bd04f69dbfb5081adaa50caeb058efa65aa14ec09e9f73f43a5d383af11773",
+     "fingerprint": "11d9a3a2",
+     "sprv": "sprvR2AZ9VPm75iFf2vDwmCPf9jYkiJTqbote4Jmf1sFfoEYVUx4Q8yYMHCQXwGpEtZo8NBgHjWdSGGWdaBXjBdQP8VEqB6picqDTNcf2mtJQH2",
+     "tspr": "tsprPKFvNcX9JQjCkExDn1UUYCtozYYLAnqYd2nFkimnE7y7yYJbFwZr4pkAJoSyb9Ck5LspiawVdUrbh6hVCqXsC2BJ3CbVeRn3o2JrrWqngz9",
+     "keygen_seed": "3bdb6680531664114af05044b3c2d65ad697205f7c9df5a4809727df044ac108a3d1788c62235f5e5e88499dd853971c"
+    },
+    {
+     "path": "m/2147483647h",
+     "depth": 1,
+     "child_number": 4294967295,
+     "parent_fingerprint": "0b0390be",
+     "k": "2f2cf3f69f145bda6f9e1bc681fd15705affed30be341430617e2af95bb6e83f",
+     "c": "d39be4675d5a0870964f8f780fdc136d961b615f4830b2afc18aa84fe8de2675",
+     "fingerprint": "7d46718d",
+     "sprv": "sprvQtDtiHH9bY4kbyNXvta4FPxzBea1Hx9VaSTUFqe8jzZtMfQ1VYspfd7SoyRRdUoJzA7Htbn6xfy4Cfd4R1Ugyos9fYQwZwJiUNz7qd21qNh",
+     "tspr": "tsprPBKFwQQXns5hhBQXm8r98T8FRUosd9B9ZQvxMYYfJKJTqikYMMU8PAfCaqbayjSFw8oSKTCy9tZ9GC91tfP9nhZCsZucVkFYp2gKfMyXnEG",
+     "keygen_seed": "c529a0d29cc00ba57d6990e4ecdd893ab0f1dba822ec76dfa8d60254dd44dbb1ba4c98de29ad1b79aba84c18f437c0e0"
+    },
+    {
+     "path": "m/0h/2147483647h/1h",
+     "depth": 3,
+     "child_number": 2147483649,
+     "parent_fingerprint": "7830c62b",
+     "k": "99a24c0c19718e2095f3e8c8a8084fe712e75b2b29492c0e874acb399080ef9c",
+     "c": "902d212b6c6ff8065ada39dbc7873a3a0ae75e3103a7a030d8ea0d4cc51263c6",
+     "fingerprint": "f918d417",
+     "sprv": "sprvQxnhvwTZ1d4XgHwCjJHPJogzdYa1g2Zb6BNngHUbTLhhrCwpRfu7Ywwv8d571Y3UbJeweAHsK7xFtqbmY8xwRDHgSHTcXhX8LZNWtvsrj34",
+     "tspr": "tsprPFt5A4awCx5UmVyCZYZUBrrFsNot1DbF59rGmzP81fSHLGJMHUVRGVVfuVFGMngRYHM651ijWLYLxN7j1nsQE6yjeJxHTWTxgD4iiXMTHiy",
+     "keygen_seed": "d8513d3c39d2bc3e60e50a37a61acba1ee07b9da218872d98a22cd6e36ac5cfc8400599db9d5dfb80f78329059e92e5c"
+    }
+   ],
+   "keys": [
+    {
+     "path": "m",
+     "keygen_seed": "7f42e9b2bb706a1bea94b1b66ed3050a241bcb351f7c4ee9b0093afdc845663fe84a3710d887d493ee64515bad9c09bb",
+     "pubkey": "e84a3710d887d493ee64515bad9c09bbb632e2bfa457bbafcc15bbba9536084b5c404d8324169d627c9d60f841ce2175",
+     "seckey": "7f42e9b2bb706a1bea94b1b66ed3050a241bcb351f7c4ee9b0093afdc845663fe84a3710d887d493ee64515bad9c09bbb632e2bfa457bbafcc15bbba9536084b001f5c404d8324169d627c9d60f841ce2175"
+    },
+    {
+     "path": "m/360h/0h/0h/0h/0h",
+     "keygen_seed": "3bdb6680531664114af05044b3c2d65ad697205f7c9df5a4809727df044ac108a3d1788c62235f5e5e88499dd853971c",
+     "pubkey": "a3d1788c62235f5e5e88499dd853971c36b974a4e9a66bdc6661e08616f02d46db44005cc2c3876494e131dc55012f6e",
+     "seckey": "3bdb6680531664114af05044b3c2d65ad697205f7c9df5a4809727df044ac108a3d1788c62235f5e5e88499dd853971c36b974a4e9a66bdc6661e08616f02d46001fdb44005cc2c3876494e131dc55012f6e"
+    }
+   ]
+  },
+  {
+   "comment": "BIP 32 vector 2",
+   "seed": "fffcf9f6f3f0edeae7e4e1dedbd8d5d2cfccc9c6c3c0bdbab7b4b1aeaba8a5a29f9c999693908d8a8784817e7b7875726f6c696663605d5a5754514e4b484542",
+   "nodes": [
+    {
+     "path": "m",
+     "depth": 0,
+     "child_number": 0,
+     "parent_fingerprint": "00000000",
+     "k": "14281b100d143f2d9f4682eeafcb00ce1d5bb10bffde8598be0bcdcd21f54470",
+     "c": "3eab52de0f5d876034e21000614112bfa906f1c1d53fa9f93facd3e5d02aecd4",
+     "fingerprint": "38ab0090",
+     "sprv": "sprvQrG4XL4Pseaf8AVeoGHYXRgqpqBCpAxSr9hsmR2nqjYbDoJYhzLmfALnGb56f4fGwnXnqgFET9evX2duYVeNP7qyR3uDKuLXGKPGrDEiHSR",
+     "tspr": "tsprP9MRkTBn4ybcDNXedWZdQUr74fR59Mz6q8BMs7wKQ4HAhrf5Znw5NhtY3TFG1KJDtmDwGXg6eNF1aZ9s29YqC1Y2d5PtFiHMby5UfoUmFFV",
+     "keygen_seed": "86cf7e009e920d0d4230661e8e28383d85779fc95e77a4bed533715a7eb94bbba4e4b469d2ac066553d5409971f33158"
+    },
+    {
+     "path": "m/0h",
+     "depth": 1,
+     "child_number": 2147483648,
+     "parent_fingerprint": "38ab0090",
+     "k": "029890826a41c7890cf39b058eb75cdd5257bb3ed58abf9534d3737a435847ca",
+     "c": "31d61ab7912a68a73d77eb6a2b8b71e660c124cd412fe7b8736503bfbd0d145a",
+     "fingerprint": "86a233db",
+     "sprv": "sprvQtZMZ9KCQmzPaA7iMKi21G23aC3q4s2bexbiJTXqAc1rLTXDwTe3LBcUrY7jfZHs4RP8u7kQwEJ3ey348jCtnmF44xURs67MuMFnqasoEGY",
+     "tspr": "tsprPBeinGSac71LfN9iBZz6tKBJp2HhQ44Fdw5CQASMivkRpWskoGEM3jAEdQHu1ovp1Q5HKyBH8St8iVZ1cP7Mbew7Gyy6nu4CEzwzfGF2o5Q",
+     "keygen_seed": "25fdda82f8d3f8a9e336f75b92380654401be899eb37c9bf96ffe6c9493ad66e5b3aedf34087775efc955fa000cfeec9"
+    },
+    {
+     "path": "m/360h",
+     "depth": 1,
+     "child_number": 2147484008,
+     "parent_fingerprint": "38ab0090",
+     "k": "25c72f21e702e19e510c29fd88e230206ba6e4c44088e7471c947e972bc72f05",
+     "c": "420fa2c49066b96be37335dfe28a08e5aa4e7b898a1cf819501cf0993c635af8",
+     "fingerprint": "eda539fb",
+     "sprv": "sprvQtZMZ9KCQmzfPsG1jbcWMF5ooG2iX7KYyZgou21Uzi2oQbukbWTfGXu9UFnDWcE7K3TJ6tfyZFBarZxWpu6CjA7D6BADDq9xkXUtTYDXEpN",
+     "tspr": "tsprPBeinGSac71cV5J1ZqtbEJF536GarJMCxYAHziv1Z2mNtfGHTK3xz5SuF7xNrrs4G29SXk6qkTmfv6UUJYzfY3oGJCet9e6o6BB6HGgPcM7",
+     "keygen_seed": "931947079a14a1c754fa561f6e458e0a3cec2ae22debadfbdc557dddd240a3718c7090e04af6dedfec5f8c48bdb71ee6"
+    },
+    {
+     "path": "m/360h/1h",
+     "depth": 2,
+     "child_number": 2147483649,
+     "parent_fingerprint": "eda539fb",
+     "k": "655cd132605a92ab582a2d7d5226e1811b8f13f3a44ee11d29945ffd36b805ce",
+     "c": "7f1dcefc84c0fd1201ffc7e847458bbad12d7beecaf2b15df8a0940ebd9886cf",
+     "fingerprint": "293741d6",
+     "sprv": "sprvQwmeGDcH8X9akvV9pJwapBb7NWJvfC7yM67iz9RcDshvyxiNghJ3zthjAFP5TXwxJe7Q3zJDsjTkbBNDogNLCWCkAinx7JjYPeueeR9RBSq",
+     "tspr": "tsprPEs1VLjfKrAXr8X9eZDfhEkNcLYnzP9dL4bD5rL8nCSWU24uYVtMiSFUw7ZEonauFcoYUqj64x3qehtBHLGo1PtoNkHd37gNjJbrU74zgqA",
+     "keygen_seed": "2eff43151042097d5ed23f335deadb35ded53cbd49ee2f11096f360e4c241d2ccee9e67cfa52d34aa643251925ab21e0"
+    },
+    {
+     "path": "m/360h/1h/0h",
+     "depth": 3,
+     "child_number": 2147483648,
+     "parent_fingerprint": "293741d6",
+     "k": "77429fff44cef7e6e831ea7cf73f403609a92b4b79bca10d8b62b32c55ba2c02",
+     "c": "ff7723e08228b4ae00be8c9f4503afb6a9b2e61ae5fc061c08decab976ceb9e3",
+     "fingerprint": "0ce96931",
+     "sprv": "sprvQxD3Cgc3aKPYXdmJuQ7EqhAbV5bLqeG2GCSS8azFrhc4vMDdWGmGsohuUQ9ENmrYsrRTnRqFzjT8XyuuBgpimSsKemJGLuZ2yEM2B5fSboR",
+     "tspr": "tsprPFJQRojRmeQVcqoJjePKikKriuqDAqHgFAuvEHtnR2LeQQaAN5MabMFfFGKPj2VVpq7cDHG8Bx3DbWRrfLjBaLZNrnnwGiVsJt3DzjzR3rA",
+     "keygen_seed": "06fd6293e317660aaf7e5b85395ad1379c1cba6c141c9ecdad0a08c8493bef0b725dfc389c2d3faf902af49708d0443f"
+    },
+    {
+     "path": "m/360h/1h/0h/0h",
+     "depth": 4,
+     "child_number": 2147483648,
+     "parent_fingerprint": "0ce96931",
+     "k": "542a55d02d1b2d107cd108508830bc29f9dff4bdc83c78be225c012d3906dea0",
+     "c": "124e289b49477c9899707538a20005bb78151fe18fb060f2033a07f8cacd7812",
+     "fingerprint": "99cce282",
+     "sprv": "sprvQyt7DLRffNYG7pB8mrG9Vn3tnq5HgbPKwkwKQJvLkCeQHgYBCegUeaWWfVvdNypsWQZKeToj8AxTp3x5VrfP6uCLQYgUvRJ9zDxioYAbJU2",
+     "tspr": "tsprPGyUSTZ3rhZDD2D8c6YENqDA2fKA1nQyvjQoW1psJXNymjti4TGnN84GSN6njETpTPFU5KEbKPYYsaU2yWZquntPcaB9rEEzKsevdAGJKjr",
+     "keygen_seed": "fa44657b1ce32c6b720d21b9e53b879f299657f14f29f5d88b447506f9f26de7c6232401d3a1fd6d62c616872dbd27f4"
+    },
+    {
+     "path": "m/360h/1h/0h/0h/0h",
+     "depth": 5,
+     "child_number": 2147483648,
+     "parent_fingerprint": "99cce282",
+     "k": "d94ff4a15475da141c55fa0b64bf77292e85338e6ee247a6f5e8d6202a0ed4ba",
+     "c": "6190e765b34072ed7c4dc6fdf9b9b828e256a4835e25d2b0ed85e45f62748c23",
+     "fingerprint": "ea7ab59d",
+     "sprv": "sprvR2oJgcyGWRmqwTfbHC7pSkVW5KU2RSuU46TwqPHNRo6MdzF9HRGdgemHY4xUF2gVn59L36Cuqp9yC7beUCcatwPx7o7orVcjjN3DB924xjm",
+     "tspr": "tsprPKtfuk6ehkno2fhb7SPuKoemK9htkdw834wRw6Btz7pw83bg9DrwQCK3Jw8dbHKSj3qUTwdn32k4Fe7bwrX3hq61KpcUnJZa51jQzmVF3za",
+     "keygen_seed": "393064b9db95be784a618b95bc08c5626e0c43aa337d90e0a3fc8d0ea39250eef85cc456d8ebc21e36342dcc1856d744"
+    },
+    {
+     "path": "m/360h/1h/0h/0h/1h",
+     "depth": 5,
+     "child_number": 2147483649,
+     "parent_fingerprint": "99cce282",
+     "k": "5fb3191492f4d4819c7144051006b03f2a7ff29c43aeb18b0983939ce63c4783",
+     "c": "3f0be9009770e80ea084135e6dc17652da816d592df26235304d5cbbb7504a31",
+     "fingerprint": "918b0cbf",
+     "sprv": "sprvR2oJgcyGWRmqyfZSFYNeWyZ6rx167Bg7TrgeerqRdt98euFw2KD1cTBJLBB5Mxnpz4x4h7gN857Ze8V9ukvyrYXJ2bD8QWAcMn8GbcaBr3s",
+     "tspr": "tsprPKtfuk6ehkno4sbS5nejQ2iN6nExSNhmSqA8kZjxCCsi8xcTt7oKKzj473MEiDRmw3eD7y7EKHhehf17PQqSfSDMEchoLK7ShRpURFwv7cj",
+     "keygen_seed": "d98e1b1714f0663588b3529fb1060934a3ab96d8e4fff66226ee4378b295c225f3e80de4f55c5f62ac538f1341c82c83"
+    },
+    {
+     "path": "m/360h/0h/0h/0h/0h",
+     "depth": 5,
+     "child_number": 2147483648,
+     "parent_fingerprint": "39b443d0",
+     "k": "763be9f0f2de0d471f2b8fc3b486b4218663f4a834cbe8ef153e242ea03cd70b",
+     "c": "6709cd7b2359ad735bbe9ab1a612cf25147a80d5fccb5c2e4b5d1b0dab987c8b",
+     "fingerprint": "f986d1f3",
+     "sprv": "sprvR26LcHGeWbyYek9fF9y1z7jcMBgFzZF1UdySmpbTWeG8eA4SfgCwz2k8tz6vSaE1wCEbX6haqVtNKHMyEACHXSBmxDgTzXSBVGEz2P1qE9U",
+     "tspr": "tsprPKBhqQQ2hvzVjxBf5QF6sAtsb1v8KkGfTcSvsXVz4xzi8DQyXUoFhaHtfrH5nprxtAvjwx8T2iUTNosvhp6kLKsqAFB8vLP1puwBr5GUeCJ",
+     "keygen_seed": "de762fc96a7d1f886868ef1fc5400edbfb348a28f6d0f30516124a75de83353acce8267a03a715f41677005d5177936e"
+    },
+    {
+     "path": "m/2147483647h",
+     "depth": 1,
+     "child_number": 4294967295,
+     "parent_fingerprint": "38ab0090",
+     "k": "f1588da7606447410bba1406de18c80bd236afe06aaff6d31bf752326383512b",
+     "c": "36d9bc3d3590b4037d36081e0ac60480b0dab5c0ace01945f6ce2c48a4577759",
+     "fingerprint": "7eb618d0",
+     "sprv": "sprvQtZMZ9KLkSXMhwUSykSqBS65pfbcP5QxzcpC3Nbjmhjty9RbUbPomoXvmJ4LPqBSxeDo1FHbHnP4qTddv515hbk4GYyqCt2Nf2ZUosWdRds",
+     "tspr": "tsprPBeinGSiwmYJo9WSoziv4VFM4VqUiGScybHg95WGL2UUTCn8LPz7VM5gYAEVk5pPucuwS6iTUzy9tz9bPiuYWVS7UaUW8gyCzgFgdWz8hX7",
+     "keygen_seed": "84adc73d1c36aad969e610710b027b9ed9c130e085b23830d8e8a99b7c53a3dfcb0342a1e310eb201468476aa569259e"
+    },
+    {
+     "path": "m/0h/2147483647h/1h",
+     "depth": 3,
+     "child_number": 2147483649,
+     "parent_fingerprint": "72a3154e",
+     "k": "8e78860c54b17ef8c7d410b56fcf4aa6f938d25a0c65813bdb1cd7c8a6b8fbff",
+     "c": "098ac98ec787ed660c9ce60d2252806b0d801ac37212b12618ca8b0758aa1999",
+     "fingerprint": "ac1b5d70",
+     "sprv": "sprvQxkLceTqQFkVsYWK5Cu32e99W9zYPpbK3KX7ds86dXLRUWfgTW2mkuGzrVSzBYaRFjzLRJneg12ffSEkBf1bnCBsnXzUBvYpeBvDFfJtcZb",
+     "tspr": "tsprPFqhqmbDbamSxkYJuTB7uhJQjzEQj1cy2Hzbja2dBr4zxa2DKJd5USpkdMd9XoDNCigUrADWsDckixkhfJv4b5svzZV97jVeyqcR5Gh5zSY",
+     "keygen_seed": "7ccf07ef24089fc7e0b1494dc93cfade8edf4d712c41eed15946e9b2e6fc49618ba0d1573e35831a10f48f5d77228690"
+    }
+   ],
+   "keys": [
+    {
+     "path": "m/360h/1h/0h/0h/0h",
+     "keygen_seed": "393064b9db95be784a618b95bc08c5626e0c43aa337d90e0a3fc8d0ea39250eef85cc456d8ebc21e36342dcc1856d744",
+     "pubkey": "f85cc456d8ebc21e36342dcc1856d7440d398077a823066f3e632cabd2eec84a9e7252b3385189325778712f4859bcdf",
+     "seckey": "393064b9db95be784a618b95bc08c5626e0c43aa337d90e0a3fc8d0ea39250eef85cc456d8ebc21e36342dcc1856d7440d398077a823066f3e632cabd2eec84a001f9e7252b3385189325778712f4859bcdf"
+    }
+   ]
+  }
+ ],
+ "invalid_seed_lengths": [
+  0,
+  15,
+  65
+ ],
+ "invalid_ext": [
+  {
+   "comment": "checksum",
+   "chain": "test",
+   "ext": "tsprPDEzg8nBdrxdrPqWG2Qx9KFsAc5sYB6v8e4Fz63GWTy7L3SgJfHRdJnkCHJ9gEHjNcbfPPD2NGPAzGpjkLvCBUC6yVXx3JkQJA6ZSpxMDG2"
+  },
+  {
+   "comment": "mainnet key on a test chain",
+   "chain": "test",
+   "ext": "sprvQv9dT1eoSXwgmBoWRn8sGG6bvmr1Cz5G9famtP8jx9EXqz69Srh7umEzRR7zKyenRduWxXnAB3o5vkJnGh1jNaW3mU3H7VoZxWQMd75nbH6"
+  },
+  {
+   "comment": "test key on mainnet",
+   "chain": "main",
+   "ext": "tsprPDEzg8nBdrxdrPqWG2Qx9KFsAc5sYB6v8e4Fz63GWTy7L3SgJfHRdJnkCHJ9gEHjNcbfPPD2NGPAzGpjkLvCBUC6yVXx3JkQJA6ZSpxMDG9"
+  },
+  {
+   "comment": "77-byte payload",
+   "chain": "test",
+   "ext": "CkgqoGTjXAU19MP7zQkcdUxiwuAiGmeoo2qTzTyUQoud932qZQfSftinTMLt2CPvAo4LZzTS1YK8ZTbUdzWPptBh9GDwNQgdwSmiyuMkCbSeYB"
+  },
+  {
+   "comment": "79-byte payload",
+   "chain": "test",
+   "ext": "4wyLCy32mZjLRwhWZf1o69KEiPhacRPrW4bb7WiZP8yF1T42ew3nLUwyVhFWuenvhJ9er2Q7zRo252rts5nqhgJunMD21NLwbwBLZpj9YCep5HiTd"
+  },
+  {
+   "comment": "pad byte not 0x00",
+   "chain": "test",
+   "ext": "tsprPDEzg8nBdrxdrPqWG2Qx9KFsAc5sYB6v8e4Fz63GWTy7L3SgJfHRdJnkCKEtrTjmE3GtXCnjGr1AwbRWfTXuqB2ym8c4HTSJHp6wwRrV4RF"
+  },
+  {
+   "comment": "depth 0 with a parent fingerprint",
+   "chain": "test",
+   "ext": "tsprP9MRkTC4kJfYZdhGz3M2wVFNxq9nS6mqDrbyzwn6yVkAPADbjzQKqWypco4v4cUHz1TZ41HSvPEBx86jwTpWEmntvfx2uFJ1X28HNzrpgde"
+  },
+  {
+   "comment": "depth 0 with a child number",
+   "chain": "test",
+   "ext": "tsprP9MRkTBvQe8aPMQW5bD9EJ91rPhWF1NGMCK75TtRaF8k5FYjJdBC66i3jUy345dqwLzbbJzH56LFrVyrh4Zgn9svZyXTB1pgcPGsVjsfnBq"
+  },
+  {
+   "comment": "unhardened child number",
+   "chain": "test",
+   "ext": "tsprPDEzg8n3JCRfrJrdVRKQUGRMqAsiJf4F28nw2jMaEdFBNRfREBzwP7MkRvcccVWysZf677dvAt2R54Y6McAZW2sy4V2e7kTGjkz5bkY5VuF"
+  },
+  {
+   "comment": "BIP 32 xprv",
+   "chain": "main",
+   "ext": "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi"
+  },
+  {
+   "comment": "empty",
+   "chain": "test",
+   "ext": ""
+  }
+ ]
+}

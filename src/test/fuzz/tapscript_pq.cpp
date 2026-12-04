@@ -7,6 +7,7 @@
 #include <script/interpreter.h>
 #include <script/script.h>
 #include <script/script_error.h>
+#include <script/solver.h>
 #include <span.h>
 #include <test/fuzz/FuzzedDataProvider.h>
 #include <test/fuzz/fuzz.h>
@@ -189,4 +190,57 @@ FUZZ_TARGET(p2mr_script_path)
     const bool other_ok{VerifyScript(CScript{}, script_pubkey, &witness, other_flags, checker, &other_err)};
     assert(other_ok == (other_err == SCRIPT_ERR_OK));
     assert(other_ok == ok);
+}
+
+namespace {
+/** Write a leaf as an mr() descriptor does (doc/p2mr-wallet/mr-descriptors.md). */
+CScript WritePQLeaf(const std::vector<valtype>& keys, bool multi, int threshold)
+{
+    CScript script;
+    for (size_t i{0}; i < keys.size(); ++i) {
+        script << keys[i] << (i == 0 ? OP_CHECKSIG : OP_CHECKSIGADD);
+    }
+    if (multi) script << int64_t{threshold} << OP_NUMEQUAL;
+    return script;
+}
+} // namespace
+
+/** MatchPQLeaf() reads exactly the leaf version 0xc2 scripts that mr() descriptors write. */
+FUZZ_TARGET(pq_leaf_match)
+{
+    FuzzedDataProvider fdp{buffer.data(), buffer.size()};
+    if (fdp.ConsumeBool()) {
+        // Any script: a match writes back to the same script, byte for byte.
+        const valtype bytes{fdp.ConsumeRemainingBytes<unsigned char>()};
+        const CScript script(bytes.begin(), bytes.end());
+        const auto match{MatchPQLeaf(script)};
+        if (!match) return;
+        assert(!match->keys.empty() && match->keys.size() <= MAX_PUBKEYS_PER_MULTI_A);
+        assert(match->threshold >= 1 && size_t(match->threshold) <= match->keys.size());
+        assert(match->multi || (match->keys.size() == 1 && match->threshold == 1));
+        std::vector<valtype> keys;
+        for (const auto& key : match->keys) {
+            assert((key.size() == 1 + 48) ? (key[0] == TAPSCRIPT_PQ_ALGO_SHRINCS) : (key.size() == 1 + 32 && key[0] == TAPSCRIPT_PQ_ALGO_BIP340));
+            keys.emplace_back(key.begin(), key.end());
+        }
+        assert(WritePQLeaf(keys, match->multi, match->threshold) == script);
+        return;
+    }
+    // A leaf written as a descriptor writes it: the match gives back its keys and threshold.
+    std::vector<valtype> keys(fdp.ConsumeIntegralInRange<size_t>(1, 20));
+    for (valtype& key : keys) {
+        const bool shrincs{fdp.ConsumeBool()};
+        key = fdp.ConsumeBytes<unsigned char>(shrincs ? 48 : 32);
+        key.resize(shrincs ? 48 : 32);
+        key.insert(key.begin(), shrincs ? TAPSCRIPT_PQ_ALGO_SHRINCS : TAPSCRIPT_PQ_ALGO_BIP340);
+    }
+    const bool multi{keys.size() > 1 || fdp.ConsumeBool()};
+    const int threshold{multi ? fdp.ConsumeIntegralInRange<int>(1, static_cast<int>(keys.size())) : 1};
+    const CScript script{WritePQLeaf(keys, multi, threshold)};
+    const auto match{MatchPQLeaf(script)};
+    assert(match);
+    assert(match->multi == multi && match->threshold == threshold && match->keys.size() == keys.size());
+    for (size_t i{0}; i < keys.size(); ++i) {
+        assert(std::ranges::equal(match->keys[i], keys[i]));
+    }
 }

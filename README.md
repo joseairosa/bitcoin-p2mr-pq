@@ -23,7 +23,8 @@ The original Bitcoin Core README follows [at the end](#bitcoin-core-integrations
   "support cryptographic agility". Bitcoin has no post-quantum signature yet.
 - **The fix.** Two soft-fork rules. **P2MR** ([BIP 360][bip360]) addresses hold no public key, only the
   root of a script tree. **Leaf version 0xc2** adds signatures that name their algorithm: `0x01` is
-  SHRINCS, a hash-based post-quantum signature, and `0x02` is today's Schnorr.
+  SHRINCS, a hash-based post-quantum signature, and `0x02` is today's Schnorr. Its draft is still changing,
+  and [BIP 441][bip441] also uses leaf version 0xc2 (section 2.2).
 - **Cryptographic agility.** One coin can need two algorithms at once (AND), offer a choice of them (OR),
   or need any *k* of *n* keys across algorithms. New algorithms can be added later through reserved flags,
   each with its own soft fork.
@@ -156,6 +157,18 @@ In a 0xc2 leaf, the first byte of every key given to `OP_CHECKSIG`, `OP_CHECKSIG
   key, so a quantum attacker spends through the key path and never meets the leaf (section 11.2).
 - The signature hash commits to the flag, as BIP 342's `key_version`. A signature made for one algorithm
   can never verify as another.
+- **The draft is changing (4 Dec 2026).** These rules follow the 0xc2 draft on the `main` branch of
+  [shrincs-bip][shrincs-repo], at commit `ab78e53e`. An open pull request, [CHECKSIGMUX][checksigmux],
+  rewrites it. In each point where the two differ, this prototype accepts the same spends or fewer, so
+  every spend it accepts is also valid under the pull request's text. Here a known flag with a key of the
+  wrong size fails even with an empty signature. A reserved flag costs 50. Script pushes stay at 520
+  bytes, and only seven opcodes may touch a large element (section 2.4). The pull request does not define
+  SHRINCS yet. "Deviations from the drafts" in [doc/p2mr-pq.md](doc/p2mr-pq.md) lists every difference.
+- **Leaf version 0xc2 is also taken.** [BIP 441][bip441] (Great Script Restoration) defines it too, so
+  both cannot deploy as written. One of the CHECKSIGMUX authors wrote on the pull request that changing it
+  "should be trivial". In the node it is one constant, `TAPROOT_LEAF_TAPSCRIPT_PQ` in
+  `src/script/interpreter.h`. The test framework has one more, and the test vectors that encode it,
+  including those of the wallet drafts, would have to be made again.
 
 ### 2.3 SHRINCS
 
@@ -1012,8 +1025,10 @@ sixth point.
   `analyzepsbt` reads a P2MR input as it reads a Taproot input. While signatures are missing, it names the
   updater as the next role, not the signer. Once all signatures are in, it gives no size estimate.
 - **Prototype choices.** The 0xc2 design, the weights (210 and 1,100), the context string `bitcoin-tx` and
-  `key_version` = algorithm flag are this prototype's choices. See "Deviations from the drafts" in
-  [doc/p2mr-pq.md](doc/p2mr-pq.md).
+  `key_version` = algorithm flag are this prototype's choices. The CHECKSIGMUX pull request now sets
+  `key_version` to the flag too. See "Deviations from the drafts" in [doc/p2mr-pq.md](doc/p2mr-pq.md).
+- **A changing draft and a shared leaf version.** The 0xc2 draft is being rewritten as CHECKSIGMUX, and
+  BIP 441 also uses leaf version 0xc2 (section 2.2).
 - **Exposed and lost coins.** A soft fork cannot protect coins whose keys are already public, or coins whose
   keys are lost. BIP 361 proposes a sunset for old signatures, which is a separate decision.
 - **Other layers.** Lightning and other protocols need their own post-quantum upgrades.
@@ -1062,6 +1077,7 @@ three BIP 360 test vector files are under BSD-3-Clause, with the license text in
 - BIP 360, Pay-to-Merkle-Root: [bip-0360][bip360]. BIP 361, post-quantum migration: [bip-0361][bip361].
 - BIP 340, 341, 342 and 350: [Schnorr][bip340], [Taproot][bip341], [Tapscript][bip342], [bech32m][bip350].
 - SHRINCS: [Delving Bitcoin thread][shrincs-delving] and [reference code][shrincs-repo].
+- CHECKSIGMUX: [shrincs-bip pull request #76][checksigmux]. Great Script Restoration: [BIP 441][bip441].
 - NSA [press release](https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/),
   [advisory PP-26-4956](https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF)
   and the [joint statement](https://www.cisa.gov/news-events/news/joint-statement-recent-advances-cryptographic-and-cybersecurity-capabilities).
@@ -1079,8 +1095,10 @@ three BIP 360 test vector files are under BSD-3-Clause, with the license text in
 [bip350]: https://github.com/bitcoin/bips/blob/master/bip-0350.mediawiki
 [bip360]: https://github.com/bitcoin/bips/blob/master/bip-0360.mediawiki
 [bip361]: https://github.com/bitcoin/bips/blob/master/bip-0361.mediawiki
+[bip441]: https://github.com/bitcoin/bips/blob/master/bip-0441.mediawiki
 [shrincs-delving]: https://delvingbitcoin.org/t/2158
 [shrincs-repo]: https://github.com/SHRINCS/shrincs-bip
+[checksigmux]: https://github.com/SHRINCS/shrincs-bip/pull/76
 [libbitcoinpqc]: https://github.com/cryptoquick/libbitcoinpqc
 [pr35295]: https://github.com/bitcoin/bitcoin/pull/35295
 [pr34004]: https://github.com/bitcoin/bitcoin/pull/34004

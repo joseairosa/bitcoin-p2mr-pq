@@ -30,6 +30,10 @@ A P2MR input is an input whose spent output is `OP_2 <32 bytes>`. A P2MR output 
 
 - A reader tells a P2MR control block from a Taproot one by the spent output's witness version. Both have
   sizes of the form `1 + 32*m`.
+- `PSBT_OUT_TAP_TREE` may list the leaves in any depth-first order that rebuilds a tree with the
+  output's root. A mirrored tree has the same root and the same control blocks, because BIP 341 sorts
+  the two children of each branch before it hashes them. Bitcoin Core writes the leaves from right to
+  left, for Taproot as for P2MR, so its bytes can differ from those of a writer that goes left to right.
 - `PSBT_IN_TAP_KEY_SIG`, `PSBT_IN_TAP_INTERNAL_KEY`, `PSBT_IN_TAP_MERKLE_ROOT` and
   `PSBT_OUT_TAP_INTERNAL_KEY` have no meaning for P2MR, which has no key path. Creators must not set them for
   P2MR inputs and outputs. Signers ignore them there.

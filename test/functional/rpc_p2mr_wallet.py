@@ -360,10 +360,12 @@ class P2MRWalletRPCTest(BitcoinTestFramework):
         [utxo] = self.fund([vec["script_pubkey"]])
         psbt = self.node.utxoupdatepsbt(self.new_psbt(utxo, change["address"]), [vec["public"], change["public"]])
 
-        # The output to the hybrid descriptor is described too: its tree and its SHRINCS keys.
+        # The output to the hybrid descriptor is described too: its tree and its SHRINCS keys. The
+        # node writes the tree depth first from right to left, as it does for Taproot
+        # (TaprootBuilder::GetTreeTuples), and the vector lists it from left to right.
         out = self.node.decodepsbt(psbt)["outputs"][0]
         assert_equal([(t["depth"], t["leaf_ver"], t["script"]) for t in out["taproot_tree"]],
-                     [(leaf["depth"], leaf["leaf_version"], leaf["script"]) for leaf in change["leaves"]])
+                     [(leaf["depth"], leaf["leaf_version"], leaf["script"]) for leaf in reversed(change["leaves"])])
         assert "taproot_internal_key" not in out
         assert_equal({d["pubkey"] for d in out["pq_key_derivations"]}, {k["pubkey"] for k in change["shrincs_keys"]})
 

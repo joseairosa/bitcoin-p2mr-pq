@@ -36,6 +36,7 @@
 #include <util/chaintype.h>
 #include <util/check.h>
 #include <util/strencodings.h>
+#include <util/string.h>
 
 #include <boost/test/unit_test.hpp>
 
@@ -119,6 +120,17 @@ const TaprootBuilder& Tree(const Output& out)
     const auto it{out.provider.mr_trees.find(P2MRRoot(out.script_pubkey))};
     BOOST_REQUIRE(it != out.provider.mr_trees.end());
     return it->second;
+}
+
+/** The leaves of a finished tree in descriptor order: depth first, left to right, as the vectors
+ *  list them. TaprootBuilder::GetTreeTuples() gives them right to left, for Taproot as for P2MR:
+ *  Insert() joins each new node to the one before it as Combine(new, old), and Combine() puts the
+ *  leaves of its first argument first. */
+std::vector<std::tuple<uint8_t, uint8_t, std::vector<unsigned char>>> LeavesInOrder(const TaprootBuilder& builder)
+{
+    auto tuples{builder.GetTreeTuples()};
+    std::reverse(tuples.begin(), tuples.end());
+    return tuples;
 }
 
 //! Everything a signer needs: the public data of the output and the descriptor's private keys.
@@ -254,7 +266,7 @@ BOOST_AUTO_TEST_CASE(descriptor_vectors)
             // The leaves, depth first, and each leaf's control block.
             const TaprootBuilder& tree{Tree(out)};
             BOOST_CHECK(tree.GetMerkleRoot() == P2MRRoot(out.script_pubkey));
-            const auto tuples{tree.GetTreeTuples()};
+            const auto tuples{LeavesInOrder(tree)};
             const std::vector<UniValue>& leaves{vec["leaves"].getValues()};
             BOOST_REQUIRE_EQUAL(tuples.size(), leaves.size());
             const TaprootSpendData spenddata{tree.GetP2MRSpendData()};
@@ -436,7 +448,7 @@ BOOST_AUTO_TEST_CASE(bip360_vectors_as_mr)
             BOOST_CHECK_EQUAL(EncodeDestination(dest), expected["bip350Address"].get_str());
             BOOST_CHECK_EQUAL(HexStr(P2MRRoot(out.script_pubkey)), vec["intermediary"]["merkleRoot"].get_str());
             const TaprootBuilder& builder{Tree(out)};
-            const auto tuples{builder.GetTreeTuples()};
+            const auto tuples{LeavesInOrder(builder)};
             const UniValue& leaf_hashes{vec["intermediary"]["leafHashes"]};
             const UniValue& controls{expected["scriptPathControlBlocks"]};
             BOOST_REQUIRE_EQUAL(tuples.size(), leaf_hashes.size());
@@ -630,8 +642,9 @@ BOOST_AUTO_TEST_CASE(boundaries)
         FlatSigningProvider keys;
         const auto desc{ParseOne(text, keys)};
         const Output out{ExpandOne(*desc, keys)};
-        const auto tuples{Tree(out).GetTreeTuples()};
+        const auto tuples{LeavesInOrder(Tree(out))};
         BOOST_CHECK_EQUAL(tuples.size(), 129U);
+        BOOST_CHECK_EQUAL(int{std::get<0>(tuples.front())}, 1);
         BOOST_CHECK_EQUAL(int{std::get<0>(tuples.back())}, 128);
         // Only key1 signs, so the signer must use the leaf at depth 128.
         FlatSigningProvider signing{ExpandOne(*desc, keys).provider};
@@ -733,7 +746,7 @@ BOOST_AUTO_TEST_CASE(ranged_and_multipath_secp256k1_keys_next_to_shrincs)
         BOOST_CHECK(out0.script_pubkey != out1.script_pubkey);
         // Both positions name the same SHRINCS key and sign with it.
         for (const int pos : {0, 1}) {
-            const auto tuples{Tree(ExpandOne(*desc, keys, pos)).GetTreeTuples()};
+            const auto tuples{LeavesInOrder(Tree(ExpandOne(*desc, keys, pos)))};
             BOOST_REQUIRE_EQUAL(tuples.size(), 2U);
             BOOST_CHECK_EQUAL(int{std::get<1>(tuples[0])}, LEAF_C2);
             const valtype& script{std::get<2>(tuples[0])};
@@ -763,7 +776,7 @@ BOOST_AUTO_TEST_CASE(signing)
     SelectParams(ChainType::REGTEST);
     const shrincs_hd::ExtKey master{ShrincsMaster(0x35)};
     const std::string tspr{EncodeShrincsExtKey(master)};
-    const auto s{[&](int i) { return tspr + "/360h/1h/0h/0h/" + std::to_string(i) + "h"; }};
+    const auto s{[&](int i) { return tspr + "/360h/1h/0h/0h/" + util::ToString(i) + "h"; }};
     const CKey key0{EcKey(10)}, key1{EcKey(11)};
 
     // 2 of 3 SHRINCS keys: each signer alone is incomplete, and the signatures it makes stay in

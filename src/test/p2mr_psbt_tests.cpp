@@ -32,6 +32,7 @@
 #include <univalue.h>
 #include <util/result.h>
 #include <util/strencodings.h>
+#include <util/string.h>
 
 #include <boost/test/unit_test.hpp>
 
@@ -297,8 +298,19 @@ BOOST_AUTO_TEST_CASE(psbt_vectors)
                 BOOST_CHECK(done.m_pq_script_sigs.empty());
                 BOOST_CHECK(done.m_pq_key_paths.empty());
                 BOOST_CHECK(done.final_script_witness.stack == expected);
-                // The finished PSBT round-trips too.
-                BOOST_CHECK(Decode(Encode(finished)).inputs[0] == done);
+                // The finished PSBT round-trips byte for byte. A finished input is written with its
+                // UTXO and its final witness only (PSBTInput::Serialize skips every other field once
+                // a final witness exists), so that is all a reader gets back.
+                const std::string finished_base64{Encode(finished)};
+                const PartiallySignedTransaction reread{Decode(finished_base64)};
+                BOOST_CHECK_EQUAL(Encode(reread), finished_base64);
+                const PSBTInput& reread_input{reread.inputs[0]};
+                BOOST_CHECK(reread_input.final_script_witness.stack == expected);
+                BOOST_CHECK(reread_input.witness_utxo == spent_out);
+                BOOST_CHECK(!reread_input.sighash_type);
+                BOOST_CHECK(reread_input.m_tap_scripts.empty() && reread_input.m_tap_script_sigs.empty());
+                BOOST_CHECK(reread_input.m_tap_bip32_paths.empty());
+                BOOST_CHECK(reread_input.m_pq_script_sigs.empty() && reread_input.m_pq_key_paths.empty());
             }
         }
         ++valid_checked;
@@ -326,7 +338,7 @@ BOOST_AUTO_TEST_CASE(sign_combine_finalize)
     SelectParams(ChainType::REGTEST);
     const shrincs_hd::ExtKey master{*shrincs_hd::ExtKey::FromSeed(std::vector<uint8_t>(32, 0x41))};
     const std::string tspr{EncodeShrincsExtKey(master)};
-    const auto s{[&](int i) { return tspr + "/360h/1h/0h/0h/" + std::to_string(i) + "h"; }};
+    const auto s{[&](int i) { return tspr + "/360h/1h/0h/0h/" + util::ToString(i) + "h"; }};
     const CKey backup{EcKey(1)};
     FlatSigningProvider keys;
     std::string error;

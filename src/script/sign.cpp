@@ -747,7 +747,12 @@ static bool SignPQLeafScript(const SigningProvider& provider, const BaseSignatur
         if (sigs[i]) have.push_back(i);
     }
     if (have.size() < static_cast<size_t>(match->threshold)) return false;
-    std::stable_sort(have.begin(), have.end(), [&](size_t a, size_t b) { return sigs[a]->size() < sigs[b]->size(); });
+    // The position breaks ties, so this gives a stable sort's order. std::stable_sort itself is not
+    // used: in the libFuzzer build, AddressSanitizer reports its temporary buffer as allocated with
+    // operator new and freed with free (alloc-dealloc-mismatch), inside libstdc++.
+    std::sort(have.begin(), have.end(), [&](size_t a, size_t b) {
+        return std::pair{sigs[a]->size(), a} < std::pair{sigs[b]->size(), b};
+    });
     std::vector<bool> use(sigs.size(), false);
     for (int i = 0; i < match->threshold; ++i) use[have[i]] = true;
     // The first key's signature is checked first, so it is the top item: push in reverse order.

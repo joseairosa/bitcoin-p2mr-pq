@@ -29,9 +29,10 @@ The original Bitcoin Core README follows [at the end](#bitcoin-core-integrations
   each with its own soft fork.
 - **Same chain.** No new coin, network or blockchain. Nodes that do not upgrade keep following the same
   chain. A four-node devnet test runs stock v32.1 next to upgraded nodes to show it.
-- **Proof.** On the final code, 143 of 143 unit test suites, 15 of 15 functional test runs and the devnet
-  passed, and 4 fuzz targets ran without a crash. All 11 speed benchmarks of today's checks are within 1.6%
-  of v32.1.
+- **Proof.** The full test run passed 143 of 143 unit test suites, 15 of 15 functional test runs and the
+  devnet, and 4 fuzz targets ran without a crash. The draft wallet standards came after it. Their own run
+  passed all 146 suites and 11 functional test runs, and 8 fuzz targets ran without a crash (section 8.1).
+  All 11 speed benchmarks of today's checks are within 1.6% of v32.1.
 - **Security.** The review found no bug in the new consensus code that lets anyone steal, crash a node or
   split the chain. Five wallet mistakes can still lose coins: a curve-only leaf, a 0xc2 leaf in Taproot, a
   reused SHRINCS state, a one-leaf tree and an undefined flag. Tests show four of them at work (section 11).
@@ -435,8 +436,8 @@ The run on 4 Dec 2026 took 3 minutes. Before any step, it checked that the files
 match the tested tree (`5005e2cb`). Its `src` folder is tree `6926e471`, which `git rev-parse <commit>:src`
 shows. The commit after the tested one changes only this README, to add these results. Later commits
 changed the docs, comments in the stateful signer and one of its error messages, added a test of BIP 360's
-spend vectors, and added the license text of BIP 360's test vectors. The end of this section gives their own
-runs.
+spend vectors, added the license text of BIP 360's test vectors, and added the draft wallet standards. The
+end of this section gives their own runs.
 
 | Check | Result |
 |---|---|
@@ -469,6 +470,24 @@ and docs. The build and the tests do not read that file. The lints check it. Its
 8 seconds. It checked that the files on the test machine match that commit's tree (`b3fb864e`), whose `src`
 folder is tree `efbc797a`. The same lints passed. The commit after it changes only this README, to add these
 results.
+
+The next commits added the three draft wallet standards of section 2.6, with their tests. Their first two
+runs, on 4 Dec 2026, failed, and the commit after each run fixes what it found. The first run found four
+faults. The tests read a tree's leaves in the wrong order. A unit test compared a finished PSBT input in
+memory with a copy read back from its bytes. In the fuzz build, AddressSanitizer stopped two targets inside
+`std::stable_sort`. Two tests broke the locale lint. The second run found two faults, both in tests. The
+functional test expected a size estimate that Bitcoin Core does not give once a P2MR or Taproot input is
+signed. A fuzz check counted key characters that libFuzzer had typed into the descriptor as a quoted key.
+
+The third run, on 4 Dec 2026, took 87 seconds. It checked that the files on the test machine match the
+tested tree (`7b2bc59c`), whose `src` folder is tree `5335bf4d`. The lints passed, and the vector script
+wrote the three committed vector files again, byte for byte. The build gave 0 warnings. All 146 unit test
+suites passed, among them the three new ones: 15 test cases and 4,938 assertions. 10 functional tests,
+chosen for the changed descriptor, PSBT and signing code, passed in 11 runs. Eight fuzz targets ran 61
+seconds each with no crash: `mocked_mr_descriptor_parse` 448,088 runs, `descriptor_parse` 672,923,
+`mocked_descriptor_parse` 886,591, `psbt` 214,832, `shrincs_extkey` 265,224, `pq_leaf_match` 823,510,
+`script_sign` 165,767 and `key_io` 1,235,244. It ran no devnet and no differential test, because the drafts
+change no checking code. The commit after it changes only this README, to add these results.
 
 ### 8.2 Existing behaviour is unchanged
 

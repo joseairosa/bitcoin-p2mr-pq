@@ -9,7 +9,8 @@ Bitcoin, post-quantum: a soft-fork prototype
 >   version 2 output.
 > - **Never use this code's SHRINCS signers for real funds.** The one in `src/crypto/shrincs.h` keeps no
 >   signing state. The stateful one in `src/common/shrincs_signer.h` keeps it in a plain file, which the spec
->   calls unprotected storage. No human has reviewed it, and the code under both is not constant-time.
+>   calls unprotected storage. No outside reviewer has checked it, and the code under both is not
+>   constant-time.
 > - **Never pay to the example addresses in this file.** Their private keys come from public strings.
 > - **A P2MR address is only as safe as its weakest leaf.** Read section 11 before you design a wallet for it.
 
@@ -159,7 +160,8 @@ In a 0xc2 leaf, the first byte of every key given to `OP_CHECKSIG`, `OP_CHECKSIG
   can never verify as another.
 - **The draft is changing (4 Dec 2026).** These rules follow the 0xc2 draft on the `main` branch of
   [shrincs-bip][shrincs-repo], at commit `ab78e53e`. An open pull request, [CHECKSIGMUX][checksigmux],
-  rewrites it. In each point where the two differ, this prototype accepts the same spends or fewer, so
+  rewrites it. In each point where this prototype and the pull request differ, the prototype accepts
+  the same spends or fewer, so
   every spend it accepts is also valid under the pull request's text. Here a known flag with a key of the
   wrong size fails even with an empty signature. A reserved flag costs 50. Script pushes stay at 520
   bytes, and only seven opcodes may touch a large element (section 2.4). The pull request does not define
@@ -991,8 +993,9 @@ sixth point.
 
 ### 11.10 Not checked yet
 
-- No Bitcoin developer or cryptographer has reviewed the code. An AI coding agent wrote it. A separate AI
-  review agent ran a security audit of its first version (full mode, quick profile) on 3 Dec 2026. It
+- The repository's author has reviewed the code. No outside Bitcoin developer or cryptographer has
+  reviewed it. An AI coding agent wrote it. A separate AI review agent ran a security audit of its first
+  version (full mode, quick profile) on 3 Dec 2026. It
   found no way to steal coins, crash a node or split the chain. Its three low findings are fixed: two
   wording errors, and test networks that accepted the `p2mr` and `pqsig` heights. On 4 Dec 2026 it reviewed
   the change that added the stateful signer, and audited it the same way after the merge. Its two low
@@ -1007,16 +1010,17 @@ sixth point.
   compared.
 - The slowest blocks were timed on one machine only. Without SHA instructions, they were timed on the same
   x86 chip with Bitcoin Core's slower SHA-256 code. No ARM chip was measured.
-- The SHRINCS code is not constant-time and does not wipe its own copies of secrets. No human has reviewed
-  the stateful signer, and no wallet uses it.
+- The SHRINCS code is not constant-time and does not wipe its own copies of secrets. No outside reviewer
+  has checked the stateful signer, and no wallet uses it.
 - SHRINCS's security proofs are the spec's. This review did not redo them.
 
 ## 12. Limits and open questions
 
 - **Regtest only, not reviewed by experts.** Bitcoin Core's developers have not reviewed this code. An AI
-  coding agent wrote it, and a separate AI review agent audited its first version (section 11.10).
+  coding agent wrote it, the repository's author reviewed it, and a separate AI review agent audited its
+  first version (section 11.10).
 - **A stateful signer, but no wallet.** `src/common/shrincs_signer.h` keeps a key's state by the spec's
-  rules, except that its storage is a plain file (section 11.3). Only an AI agent has reviewed it, no wallet
+  rules, except that its storage is a plain file (section 11.3). No outside reviewer has checked it, no wallet
   uses it, and the SHRINCS code under it is not constant-time. A wallet must never restore its state from a
   backup: an old state reuses one-time keys, and the spec forbids it. Only the secret key is backed up.
 - **Draft wallet standards, no wallet.** The `mr()` descriptors, PSBT fields and SHRINCS derivation of

@@ -322,25 +322,28 @@ No wallet uses the signer yet, and the SHRINCS code under it is not constant-tim
 - **Validation weights.** The draft leaves its signature-operation budget open. 210 and 1100 are this
   prototype's numbers.
 - **SHRINCS context and `key_version`.** The context string `bitcoin-tx` and `key_version` = algorithm flag
-  are this prototype's choices. The CHECKSIGMUX pull request below now sets `key_version` to the flag too.
+  are this prototype's choices. CHECKSIGMUX (below) sets `key_version` to the flag too.
 - **Signer depth.** `KeyGen()` and `Sign()` refuse balanced trees deeper than 20
   (`SIGNER_MAX_BALANCED_DEPTH`), because a depth-*d* balanced tree costs 2^*d* one-time key generations to
   build. The draft allows 64. `Verify()` accepts every depth the draft allows.
 - **Against CHECKSIGMUX.** [shrincs-bip pull request #76](https://github.com/SHRINCS/shrincs-bip/pull/76)
-  rewrites the 0xc2 draft as "CHECKSIG Multiplexer". At its commit `2c699150` (4 Dec 2026), it differs from
-  this prototype in the points below. In each one, this prototype accepts the same spends or fewer:
-  - A known flag with a key of the wrong size fails here even with an empty signature. The pull request
-    checks for an empty signature first, and pushes an empty vector.
-  - A non-empty signature on a reserved flag costs 50 here, as an unknown key type does in BIP 342. The
-    pull request charges nothing.
-  - Script pushes stay at 520 bytes here. The pull request allows 6000 bytes for pushes as well, which
+  rewrote the 0xc2 draft as "CHECKSIG Multiplexer". Its authors merged it on 5 Dec 2026 (UTC) as commit
+  `5fda7f96`. Its 0xc2 text there is the one compared here at the pull request's commit `2c699150`
+  (4 Dec 2026), apart from two lines: an email address and the acknowledgments. It differs from this
+  prototype in the points below. In each one, this prototype accepts the same spends or fewer:
+  - A known flag with a key of the wrong size fails here even with an empty signature. CHECKSIGMUX checks
+    for an empty signature first, and pushes an empty vector.
+  - A non-empty signature on a reserved flag costs 50 here, as an unknown key type does in BIP 342.
+    CHECKSIGMUX charges nothing.
+  - Script pushes stay at 520 bytes here. CHECKSIGMUX allows 6000 bytes for pushes as well, which
     shrincs-bip issue #109 questions.
-  - Large operands follow the restriction above. The pull request lets every opcode read them.
-  - Here each check is charged before its signature is verified. The pull request charges after. Both
-    accept the same spends.
-  - Here one deployment, `pqsig`, turns on both flags. In the pull request each scheme has its own BIP and
-    its own activation.
-  - The pull request does not define SHRINCS (flag `0x01`) yet, so there it is a reserved flag.
+  - Large operands follow the restriction above. CHECKSIGMUX lets every opcode read them, and shrincs-bip
+    issue #110 proposes blocking the opcodes that duplicate or move them.
+  - Here each check is charged before its signature is verified. CHECKSIGMUX charges after. Both accept
+    the same spends.
+  - Here one deployment, `pqsig`, turns on both flags. In CHECKSIGMUX each scheme has its own BIP and its
+    own activation.
+  - CHECKSIGMUX does not define SHRINCS (flag `0x01`) yet, so there it is a reserved flag.
 - **What already matches CHECKSIGMUX.** The flag byte on each key, an empty key failing, `key_version` =
   flag, reserved flags passing a non-empty signature, enforcement in P2TR and P2MR, and witness elements of
   up to 6000 bytes. Its BIP 340 flag (`0x02`) matches too: 64- or 65-byte signatures, an explicit hashtype

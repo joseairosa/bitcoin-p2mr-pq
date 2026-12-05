@@ -158,14 +158,15 @@ In a 0xc2 leaf, the first byte of every key given to `OP_CHECKSIG`, `OP_CHECKSIG
   key, so a quantum attacker spends through the key path and never meets the leaf (section 11.2).
 - The signature hash commits to the flag, as BIP 342's `key_version`. A signature made for one algorithm
   can never verify as another.
-- **The draft is changing (4 Dec 2026).** These rules follow the 0xc2 draft on the `main` branch of
-  [shrincs-bip][shrincs-repo], at commit `ab78e53e`. An open pull request, [CHECKSIGMUX][checksigmux],
-  rewrites it. In each point where this prototype and the pull request differ, the prototype accepts
-  the same spends or fewer, so
-  every spend it accepts is also valid under the pull request's text. Here a known flag with a key of the
-  wrong size fails even with an empty signature. A reserved flag costs 50. Script pushes stay at 520
-  bytes, and only seven opcodes may touch a large element (section 2.4). The pull request does not define
-  SHRINCS yet. "Deviations from the drafts" in [doc/p2mr-pq.md](doc/p2mr-pq.md) lists every difference.
+- **The draft changed.** These rules follow the earlier 0xc2 draft on the `main` branch of
+  [shrincs-bip][shrincs-repo], at commit `ab78e53e`. On 5 Dec 2026 (UTC) its authors merged a rewrite,
+  [CHECKSIGMUX][checksigmux], as commit `5fda7f96`. In each point where this prototype and CHECKSIGMUX
+  differ, the prototype accepts the same spends or fewer, so every spend it accepts is also valid under
+  CHECKSIGMUX. Here a known flag with a key of the wrong size fails even with an empty signature. A reserved
+  flag costs 50. Script pushes stay at 520 bytes, and only seven opcodes may touch a large element
+  (section 2.4). Open issues on CHECKSIGMUX question its larger pushes and propose limits on which opcodes
+  may touch a large element. CHECKSIGMUX does not define SHRINCS yet. "Deviations from the drafts" in
+  [doc/p2mr-pq.md](doc/p2mr-pq.md) lists every difference.
 - **Leaf version 0xc2 is also taken.** [BIP 441][bip441] (Great Script Restoration) defines it too, so
   both cannot deploy as written. One of the CHECKSIGMUX authors wrote on the pull request that changing it
   "should be trivial". In the node it is one constant, `TAPROOT_LEAF_TAPSCRIPT_PQ` in
@@ -1029,10 +1030,10 @@ sixth point.
   `analyzepsbt` reads a P2MR input as it reads a Taproot input. While signatures are missing, it names the
   updater as the next role, not the signer. Once all signatures are in, it gives no size estimate.
 - **Prototype choices.** The 0xc2 design, the weights (210 and 1,100), the context string `bitcoin-tx` and
-  `key_version` = algorithm flag are this prototype's choices. The CHECKSIGMUX pull request now sets
-  `key_version` to the flag too. See "Deviations from the drafts" in [doc/p2mr-pq.md](doc/p2mr-pq.md).
-- **A changing draft and a shared leaf version.** The 0xc2 draft is being rewritten as CHECKSIGMUX, and
-  BIP 441 also uses leaf version 0xc2 (section 2.2).
+  `key_version` = algorithm flag are this prototype's choices. CHECKSIGMUX sets `key_version` to the flag
+  too. See "Deviations from the drafts" in [doc/p2mr-pq.md](doc/p2mr-pq.md).
+- **A changing draft and a shared leaf version.** The 0xc2 draft is now CHECKSIGMUX, which differs from this
+  prototype and still has open issues, and BIP 441 also uses leaf version 0xc2 (section 2.2).
 - **Exposed and lost coins.** A soft fork cannot protect coins whose keys are already public, or coins whose
   keys are lost. BIP 361 proposes a sunset for old signatures, which is a separate decision.
 - **Other layers.** Lightning and other protocols need their own post-quantum upgrades.
@@ -1081,7 +1082,8 @@ three BIP 360 test vector files are under BSD-3-Clause, with the license text in
 - BIP 360, Pay-to-Merkle-Root: [bip-0360][bip360]. BIP 361, post-quantum migration: [bip-0361][bip361].
 - BIP 340, 341, 342 and 350: [Schnorr][bip340], [Taproot][bip341], [Tapscript][bip342], [bech32m][bip350].
 - SHRINCS: [Delving Bitcoin thread][shrincs-delving] and [reference code][shrincs-repo].
-- CHECKSIGMUX: [shrincs-bip pull request #76][checksigmux]. Great Script Restoration: [BIP 441][bip441].
+- CHECKSIGMUX: [shrincs-bip pull request #76][checksigmux], merged as commit `5fda7f96`. Great Script
+  Restoration: [BIP 441][bip441].
 - NSA [press release](https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/),
   [advisory PP-26-4956](https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF)
   and the [joint statement](https://www.cisa.gov/news-events/news/joint-statement-recent-advances-cryptographic-and-cybersecurity-capabilities).
